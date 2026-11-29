@@ -448,6 +448,14 @@ type CollectionExpr struct {
 
 func (c *CollectionExpr) ExprKind() string { return "集合操作" }
 
+// 定长数组定量声明（数组〈整数〉〈3〉）
+type ArrayLit struct {
+	TypeName string // 元素类型（整数、文本、记录名…）
+	Len      Expr   // 长度（编译期常量）
+}
+
+func (a *ArrayLit) ExprKind() string { return "定长数组" }
+
 // 内存分配
 type AllocExpr struct {
 	TypeName string // 类型名

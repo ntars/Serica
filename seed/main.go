@@ -550,6 +550,8 @@ func exprToString(expr parse.Expr) string {
 	case *parse.CollectionExpr:
 		return e.Op + "(" + exprToString(e.Target) + ", " + exprListToString(e.Args) + ")"
 
+	case *parse.ArrayLit:
+		return "数组〈" + e.TypeName + "〉〈" + exprToString(e.Len) + "〉"
 	case *parse.AllocExpr:
 		if e.Size != nil {
 			return "申请内存(" + e.TypeName + ", " + exprToString(e.Size) + ")"
