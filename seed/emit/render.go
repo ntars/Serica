@@ -25,6 +25,14 @@ func (r *渲染) 行(s string) {
 
 func (r *渲染) 空行() { r.b.WriteString("\n") }
 
+// 分号 C 需要语句分号，Go/Rust 不需要。
+func (r *渲染) 分号() string {
+	if r.语言 == "c" {
+		return ";"
+	}
+	return ""
+}
+
 func (r *渲染) 类型(t string) string {
 	switch r.语言 {
 	case "go":
@@ -209,6 +217,9 @@ func (r *渲染) 发指令(条 指令) {
 	switch 条.K {
 	case "bin", "cmp":
 		if 表达, ok := r.值(条); ok {
+			if r.语言 == "rust" && rustType(条.T) == "f64" {
+				表达 = 浮化(表达)
+			}
 			r.发声明(指令{K: "decl", A: 条.A, B: 表达, T: 条.T})
 		}
 	case "textlit":
@@ -218,7 +229,11 @@ func (r *渲染) 发指令(条 指令) {
 	case "assign":
 		r.发赋值(条)
 	case "if":
-		r.行("if " + 条.A + " {")
+		if r.语言 == "c" {
+			r.行("if (" + 条.A + ") {")
+		} else {
+			r.行("if " + 条.A + " {")
+		}
 		r.缩++
 	case "else":
 		r.缩--
@@ -228,35 +243,50 @@ func (r *渲染) 发指令(条 指令) {
 		r.缩--
 		r.行("}")
 	case "loop":
-		r.行("for {")
+		switch r.语言 {
+		case "c":
+			r.行("for (;;) {")
+		case "go":
+			r.行("for {")
+		default:
+			r.行("loop {")
+		}
 		r.缩++
 	case "loopcheck":
-		r.行("if !(" + 条.A + ") { break }")
+		if r.语言 == "c" {
+			r.行("if (!(" + 条.A + ")) { break; }")
+		} else {
+			r.行("if !(" + 条.A + ") { break" + r.分号() + " }")
+		}
 	case "loopend":
 		r.缩--
 		r.行("}")
 	case "break":
-		r.行("break")
+		r.行("break" + r.分号())
 	case "continue":
-		r.行("continue")
+		r.行("continue" + r.分号())
 	case "ret":
-		r.行("return " + 条.A)
-	case "retunit":
-		if r.类型(条.T) == "" {
-			r.行("return")
+		if r.语言 == "rust" {
+			r.行("return " + rust值(条.T, 条.A) + ";")
 			return
 		}
-		r.行("return " + 零字面(r.语言, 条.T))
-	case "printtext":
-		r.行("rt_print_text(" + 条.A + ")")
-	case "printi64":
-		r.行("rt_print_i64(" + 条.A + ")")
-	case "printf64":
-		r.行("rt_print_f64(" + 条.A + ")")
-	case "printlit":
-		r.行("rt_print_lit(" + r.转字面(条.A) + ")")
+		r.行("return " + 条.A + r.分号())
+	case "retunit":
+		if r.类型(条.T) == "" {
+			r.行("return" + r.分号())
+			return
+		}
+		r.行("return " + 零字面(r.语言, 条.T) + r.分号())
 	case "throw":
-		r.行("rt_panic(" + 条.A + ")")
+		r.行("rt_panic(" + 条.A + ")" + r.分号())
+	case "printtext":
+		r.行("rt_print_text(" + 条.A + ")" + r.分号())
+	case "printi64":
+		r.行("rt_print_i64(" + 条.A + ")" + r.分号())
+	case "printf64":
+		r.行("rt_print_f64(" + 条.A + ")" + r.分号())
+	case "printlit":
+		r.行("rt_print_lit(" + 条.A + ")" + r.分号())
 	case "call":
 		r.发调用(条)
 	}
@@ -327,7 +357,14 @@ func (r *渲染) 发声明(条 指令) {
 		return
 	}
 	if 条.B == "field" {
-		r.行(fmt.Sprintf("%s := %s", 条.A, 条.C))
+		switch r.语言 {
+		case "c":
+			r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, 条.C))
+		case "go":
+			r.行(fmt.Sprintf("%s := %s", 条.A, 条.C))
+		default:
+			r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), 条.C))
+		}
 		return
 	}
 	值 := 条.B
@@ -348,14 +385,62 @@ func (r *渲染) 发声明(条 指令) {
 		}
 		r.行(fmt.Sprintf("var %s %s = %s", 条.A, vt, 值))
 	case "c":
-		r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, 值))
+		r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, c值(条.T, 值)))
 	default:
 		if rustType(条.T) == "" {
 			r.行(fmt.Sprintf("let %s = %s;", 条.A, 值))
 			return
 		}
-		r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), 值))
+		r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), rust值(条.T, 值)))
 	}
+}
+
+// 浮化 把表达式里的整数字面量改成浮点字面量（Rust 不做隐式数值转换）。
+func 浮化(s string) string {
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			j := i
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			if j < len(s) && s[j] == '.' {
+				b.WriteString(s[i:j])
+				i = j
+				continue
+			}
+			b.WriteString(s[i:j] + ".0")
+			i = j
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
+}
+
+// rust值 给 Rust 的文本值自动加 to_string()。
+func rust值(t, v string) string {
+	if rustType(t) != "String" {
+		return v
+	}
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		return v + ".to_string()"
+	}
+	return v
+}
+
+// c值 给 C 的文本值自动加 rt_text_lit 包装。
+func c值(t, v string) string {
+	if cType(t) != "SText*" {
+		return v
+	}
+	if len(v) >= 2 && v[0] == '"' {
+		return "rt_text_lit(" + v + ")"
+	}
+	return v
 }
 
 func (r *渲染) 发赋值(条 指令) {
@@ -365,21 +450,33 @@ func (r *渲染) 发赋值(条 指令) {
 	}
 	switch r.语言 {
 	case "c":
-		r.行(fmt.Sprintf("%s = %s;", 条.A, 条.B))
+		值 := 条.B
+		if 条.T != "" {
+			值 = c值(条.T, 值)
+		}
+		r.行(fmt.Sprintf("%s = %s;", 条.A, 值))
 	default:
-		r.行(fmt.Sprintf("%s = %s", 条.A, 条.B))
+		值 := 条.B
+		if 条.T != "" {
+			值 = rust值(条.T, 值)
+		}
+		r.行(fmt.Sprintf("%s = %s;", 条.A, 值))
 	}
 }
 
 func (r *渲染) 发调用(条 指令) {
 	实参 := strings.Join(条.P, ", ")
 	if 条.B == "rt_push" && len(条.P) >= 2 {
-		r.行(fmt.Sprintf("rt_push(%s, %s)", 条.P[0], 条.P[1]))
+		r.行(fmt.Sprintf("rt_push(%s, %s)%s", 条.P[0], 条.P[1], r.分号()))
 		return
 	}
 	结 := r.类型(条.T)
 	if 条.A == "" || 结 == "" {
 		if r.语言 == "c" {
+			r.行(fmt.Sprintf("%s(%s);", 条.B, 实参))
+			return
+		}
+		if r.语言 == "rust" {
 			r.行(fmt.Sprintf("%s(%s);", 条.B, 实参))
 			return
 		}

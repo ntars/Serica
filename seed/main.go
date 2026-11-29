@@ -722,7 +722,7 @@ func cmdBuild(args []string) {
 		}
 	}
 	switch 目标 {
-	case "llvm-ir", "go":
+	case "llvm-ir", "go", "c", "rust":
 	default:
 		fmt.Printf("目标 %s 尚未实现（M5 起逐目标补齐）\n", 目标)
 		os.Exit(1)
@@ -737,6 +737,90 @@ func cmdBuild(args []string) {
 			fmt.Printf("%s:%s\n", filepath.Base(文件), e.Error())
 		}
 		os.Exit(1)
+	}
+	if 目标 == "c" {
+		源码, err := emit.EmitC(根)
+		if err != nil {
+			fmt.Printf("代码生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		if 输出 == "" {
+			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+		}
+		if strings.HasSuffix(输出, ".c") {
+			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写文件失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 C 源码\n", 输出)
+			return
+		}
+		临时, err := os.MkdirTemp("", "serica-c-")
+		if err != nil {
+			fmt.Printf("建临时目录失败：%v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(临时)
+		源路径 := filepath.Join(临时, "prog.c")
+		if err := os.WriteFile(源路径, []byte(源码), 0o644); err != nil {
+			fmt.Printf("写 C 源码失败：%v\n", err)
+			os.Exit(1)
+		}
+		cc, err := exec.LookPath("cc")
+		if err != nil {
+			fmt.Println("找不到 C 编译器")
+			os.Exit(1)
+		}
+		命令 := exec.Command(cc, "-O1", "-o", 输出, 源路径)
+		命令.Stderr = os.Stderr
+		if err := 命令.Run(); err != nil {
+			fmt.Printf("cc 失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s: 已生成可执行文件（C）\n", 输出)
+		return
+	}
+	if 目标 == "rust" {
+		源码, err := emit.EmitRust(根)
+		if err != nil {
+			fmt.Printf("代码生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		if 输出 == "" {
+			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+		}
+		if strings.HasSuffix(输出, ".rs") {
+			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写文件失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 Rust 源码\n", 输出)
+			return
+		}
+		临时, err := os.MkdirTemp("", "serica-rs-")
+		if err != nil {
+			fmt.Printf("建临时目录失败：%v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(临时)
+		源路径 := filepath.Join(临时, "prog.rs")
+		if err := os.WriteFile(源路径, []byte(源码), 0o644); err != nil {
+			fmt.Printf("写 Rust 源码失败：%v\n", err)
+			os.Exit(1)
+		}
+		rc, err := exec.LookPath("rustc")
+		if err != nil {
+			fmt.Println("找不到 rustc")
+			os.Exit(1)
+		}
+		命令 := exec.Command(rc, "-O", "-o", 输出, 源路径)
+		命令.Stderr = os.Stderr
+		if err := 命令.Run(); err != nil {
+			fmt.Printf("rustc 失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s: 已生成可执行文件（Rust）\n", 输出)
+		return
 	}
 	if 目标 == "go" {
 		源码, err := emit.EmitGo(根)
