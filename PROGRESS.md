@@ -1,10 +1,10 @@
 # PROGRESS
 
 ## 状态
-- phase: M5（进行中：Go 目标已完成）
-- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04, T-M5-03]
+- phase: M5（已完成）→ M6
+- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04, T-M5-01..03]
 - open_blockers: []
-- current_card: T-M5-03 完成 → T-M5-02（C 发射器），再 T-M5-01（Rust 发射器）
+- current_card: M5 门已过 → T-M6-01（运行时：GC 与分配器）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
@@ -102,3 +102,15 @@
 - 证据：
   - 10 个示例 `--target go` 逐个编译运行，与 `tests/示例/*.expected` 逐字节一致（`TestGo目标示例` 亦通过，4.4s）
   - 与 LLVM 目标输出完全一致 → 跨目标一致性首个对照组成立
+
+## M5 完成：四目标发射器（LLVM IR / Rust / C / Go）
+- 三目标共用一套三地址指令流（`seed/emit/targets.go`），渲染层分文件：`render.go`（指令→语句、Go 主程序）、`render_c.go`、`render_rust.go`、`emit.go`（LLVM IR）。
+- CLI：`serica build <file> --target llvm-ir|rust|c|go [-o out]`；`-o *.ll/*.rs/*.c/*.go` 只出源码，否则调用对应工具链链接成可执行文件。
+- 证据（M5 退出判据：四目标 10 示例输出逐字节一致）：
+  - llvm-ir：10/10 与 `tests/示例/*.expected` 一致
+  - rust（rustc 1.100.1）：10/10 一致
+  - c（cc = Apple clang 21）：10/10 一致
+  - go（go 1.27.4）：10/10 一致
+  - `go test ./seed/...` 全 PASS（含 `TestC目标示例`/`TestRust目标示例`/`TestGo目标示例`）
+  - `./serica gate` 六项 ALL PASS；`./serica test tests/一致性/` 通过 112/112
+- Rust 目标设计要点：全局变量收进 `#[derive(Default)] struct Env`，每个函数首参加 `env: &mut Env`，`main` 里 `let mut env = Env::default()`；列表用 `Rc<RefCell<Vec<i64>>>` 保证记录按值传递后仍共享同一份数据；非 Copy 类型取值补 `.clone()`；实参一律 `.clone()` 避免移动语义搬走调用方的值。

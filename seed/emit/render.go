@@ -190,7 +190,18 @@ func (r *渲染) 函数签名(f *函数程序) string {
 		结 = cType(f.结果)
 		return fmt.Sprintf("%s %s(%s) {", 结, f.名, 参数字符串C(f.参数))
 	default:
-		return fmt.Sprintf("fn %s(%s) -> %s {", f.名, 参数字符串Rust(f), 结)
+		参 := 参数字符串Rust(f)
+		if len(r.程.全局) > 0 {
+			if 参 == "" {
+				参 = "env: &mut Env"
+			} else {
+				参 = "env: &mut Env, " + 参
+			}
+		}
+		if 结 == "" {
+			return fmt.Sprintf("fn %s(%s) {", f.名, 参)
+		}
+		return fmt.Sprintf("fn %s(%s) -> %s {", f.名, 参, 结)
 	}
 }
 
@@ -213,7 +224,49 @@ func 参数字符串Rust(f *函数程序) string {
 	return strings.Join(段, ", ")
 }
 
+// 全 把全局名替换成 env.名（Rust 目标把模块级变量收进 Env 结构体）。
+func (r *渲染) 全(s string) string {
+	if s == "" || len(r.程.全局) == 0 {
+		return s
+	}
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if 是标识符字符(c) || (c >= '0' && c <= '9') {
+			j := i
+			for j < len(s) && (是标识符字符(s[j]) || (s[j] >= '0' && s[j] <= '9')) && s[j] != ')' && s[j] != ']' {
+				j++
+			}
+			词 := s[i:j]
+			for _, g := range r.程.全局 {
+				if g.名 == 词 {
+					词 = "env." + 词
+					break
+				}
+			}
+			b.WriteString(词)
+			i = j
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
+}
+
 func (r *渲染) 发指令(条 指令) {
+	if r.语言 == "rust" && len(r.程.全局) > 0 {
+		条.B = r.全(条.B)
+		条.C = r.全(条.C)
+		for i := range 条.P {
+			条.P[i] = r.全(条.P[i])
+		}
+		switch 条.K {
+		case "assign", "ret", "printtext", "printi64", "printf64", "printlit", "throw":
+			条.A = r.全(条.A)
+		}
+	}
 	switch 条.K {
 	case "bin", "cmp":
 		if 表达, ok := r.值(条); ok {
@@ -267,7 +320,15 @@ func (r *渲染) 发指令(条 指令) {
 		r.行("continue" + r.分号())
 	case "ret":
 		if r.语言 == "rust" {
-			r.行("return " + rust值(条.T, 条.A) + ";")
+			值 := 条.A
+			if rustType(条.T) == "String" {
+				if len(值) >= 2 && 值[0] == '"' {
+					值 += ".to_string()"
+				} else {
+					值 += ".clone()"
+				}
+			}
+			r.行("return " + 值 + ";")
 			return
 		}
 		r.行("return " + 条.A + r.分号())
@@ -278,6 +339,10 @@ func (r *渲染) 发指令(条 指令) {
 		}
 		r.行("return " + 零字面(r.语言, 条.T) + r.分号())
 	case "throw":
+		if r.语言 == "rust" {
+			r.行("rt_panic(&" + 条.A + ");")
+			return
+		}
 		r.行("rt_panic(" + 条.A + ")" + r.分号())
 	case "printtext":
 		r.行("rt_print_text(" + 条.A + ")" + r.分号())
@@ -363,7 +428,7 @@ func (r *渲染) 发声明(条 指令) {
 		case "go":
 			r.行(fmt.Sprintf("%s := %s", 条.A, 条.C))
 		default:
-			r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), 条.C))
+			r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rustClone(条.T, 条.C)))
 		}
 		return
 	}
@@ -388,11 +453,22 @@ func (r *渲染) 发声明(条 指令) {
 		r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, c值(条.T, 值)))
 	default:
 		if rustType(条.T) == "" {
-			r.行(fmt.Sprintf("let %s = %s;", 条.A, 值))
+			r.行(fmt.Sprintf("let mut %s = %s;", 条.A, 值))
 			return
 		}
-		r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), rust值(条.T, 值)))
+		r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rust值(条.T, 值)))
 	}
+}
+
+// rustClone 非 Copy 类型取值后补 clone，避免移动出借用。
+func rustClone(t, v string) string {
+	switch rustType(t) {
+	case "String", "LList":
+		return v + ".clone()"
+	case "i64", "f64", "bool", "":
+		return v
+	}
+	return v + ".clone()"
 }
 
 // 浮化 把表达式里的整数字面量改成浮点字面量（Rust 不做隐式数值转换）。
@@ -401,7 +477,7 @@ func 浮化(s string) string {
 	i := 0
 	for i < len(s) {
 		c := s[i]
-		if c >= '0' && c <= '9' {
+		if c >= '0' && c <= '9' && (i == 0 || !(是标识符字符(s[i-1]))) {
 			j := i
 			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
 				j++
@@ -419,6 +495,11 @@ func 浮化(s string) string {
 		i++
 	}
 	return b.String()
+}
+
+// 是标识符字符 判断字符是否属于标识符（数字紧跟其后时不做浮点化）。
+func 是标识符字符(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == ')' || c == ']'
 }
 
 // rust值 给 Rust 的文本值自动加 to_string()。
@@ -464,9 +545,70 @@ func (r *渲染) 发赋值(条 指令) {
 	}
 }
 
+// rust克隆参 给裸标识符实参加 clone，避免移动语义把调用方的值搬走。
+func rust克隆参(v string) string {
+	if v == "" {
+		return v
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !(c == '_' || c == '.' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return v
+		}
+	}
+	return v + ".clone()"
+}
+
+// 分隔 把参数列表拼成 ", a, b" 形式（用于前置 env）。
+func 分隔(参 []string) string {
+	if len(参) == 0 {
+		return ""
+	}
+	return ", " + strings.Join(参, ", ")
+}
+
+// rust实参 给 Rust 运行时函数补上引用/可变引用参数。
+func rust实参(名 string, 参 []string) []string {
+	出 := make([]string, len(参))
+	copy(出, 参)
+	switch 名 {
+	case "rt_push", "rt_remove", "rt_insert", "rt_set":
+		if len(出) > 0 {
+			出[0] = "&mut " + 出[0]
+		}
+	case "rt_len", "rt_get", "rt_text_len", "rt_slice":
+		if len(出) > 0 {
+			出[0] = "&" + 出[0]
+		}
+	case "rt_concat", "rt_text_eq":
+		for i := range 出 {
+			出[i] = "&" + 出[i]
+		}
+	case "rt_print_text", "rt_print_textln":
+		if len(出) > 0 {
+			出[0] = "&" + 出[0]
+		}
+	}
+	return 出
+}
+
 func (r *渲染) 发调用(条 指令) {
+	if r.语言 == "rust" && !strings.HasPrefix(条.B, "rt_") {
+		for i := range 条.P {
+			条.P[i] = rust克隆参(条.P[i])
+		}
+	}
 	实参 := strings.Join(条.P, ", ")
+	if r.语言 == "rust" && len(r.程.全局) > 0 && !strings.HasPrefix(条.B, "rt_") {
+		实参 = "env" + 分隔(条.P)
+	} else if r.语言 == "rust" && strings.HasPrefix(条.B, "rt_") {
+		实参 = strings.Join(rust实参(条.B, 条.P), ", ")
+	}
 	if 条.B == "rt_push" && len(条.P) >= 2 {
+		if r.语言 == "rust" {
+			r.行(fmt.Sprintf("rt_push(&mut %s, %s);", 条.P[0], 条.P[1]))
+			return
+		}
 		r.行(fmt.Sprintf("rt_push(%s, %s)%s", 条.P[0], 条.P[1], r.分号()))
 		return
 	}
@@ -489,7 +631,7 @@ func (r *渲染) 发调用(条 指令) {
 	case "c":
 		r.行(fmt.Sprintf("%s %s = %s(%s);", cType(条.T), 条.A, 条.B, 实参))
 	default:
-		r.行(fmt.Sprintf("let %s: %s = %s(%s);", 条.A, rustType(条.T), 条.B, 实参))
+		r.行(fmt.Sprintf("let mut %s: %s = %s(%s);", 条.A, rustType(条.T), 条.B, 实参))
 	}
 }
 
