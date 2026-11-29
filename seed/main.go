@@ -133,6 +133,29 @@ func 解析一篇(filename string) (*parse.Article, bool) {
 	return article, true
 }
 
+// cmdARC 打印 ARC 插入点（手册 §1.10.2 的五条规则）。
+func cmdARC(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintf(os.Stderr, "错误：需要指定文件\n")
+		os.Exit(1)
+	}
+	fails := 0
+	for _, filename := range args {
+		article, ok := 解析一篇(filename)
+		if !ok {
+			fails++
+			continue
+		}
+		fmt.Printf("%s：ARC 插入点\n", filepath.Base(filename))
+		for _, n := range check.ARC(article) {
+			fmt.Printf("  %s\n", n.String())
+		}
+	}
+	if fails > 0 {
+		os.Exit(1)
+	}
+}
+
 func cmdAST(args []string) {
 	if len(args) < 1 {
 		fmt.Fprintf(os.Stderr, "错误：需要指定文件\n")
@@ -643,6 +666,8 @@ func main() {
 		cmdCheck(args)
 	case "ast":
 		cmdAST(args)
+	case "arc":
+		cmdARC(args)
 	case "ir":
 		cmdIR(args)
 	case "build":
