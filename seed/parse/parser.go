@@ -1053,6 +1053,10 @@ func (p *Parser) parseStatement() (Statement, bool) {
 		p.errorAt(t, "语句不能以「%s」开头：标识符不得以数字开头（§1.4.3）", t.Literal)
 		p.skipToSentenceEnd()
 		return nil, false
+	case lex.TOK_汇编结束:
+		p.errorAt(t, "汇编段提前终止：多余的「汇编结束。」没有对应的「汇编：」（§1.5.4）")
+		p.next()
+		return nil, false
 	case lex.TOK_汇编:
 		p.errorAt(t, "汇编段只能在系统段内出现，实得在容器段内（§1.5.4 系统）")
 		p.next()

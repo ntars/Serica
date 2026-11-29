@@ -20,8 +20,9 @@ type 用例 struct {
 	File          string `json:"file"`   // 相对一致性目录
 	Expect        string `json:"expect"` // ok / error
 	ErrorContains string `json:"error_contains"`
-	Layer         string `json:"layer"` // 词法/语法/名字/类型/语义
-	Skip          string `json:"跳过"`    // 非空则挂起，原因写在这里（规格冲突等），计入「跳过」
+	Layer         string `json:"layer"`      // 词法/语法/名字/类型/语义
+	ErrorCode     string `json:"error_code"` // 预期错误码（E1xxx/E2xxx…）；层未实现时不核对
+	Skip          string `json:"跳过"`         // 非空则挂起，原因写在这里（规格冲突等），计入「跳过」
 }
 
 type 套件 struct {
@@ -278,12 +279,21 @@ func 跑一条(dir string, c 用例) (bool, string) {
 		if c.ErrorContains == "" {
 			return true, ""
 		}
+		命中 := ""
 		for _, m := range 消息 {
 			if strings.Contains(m, c.ErrorContains) {
-				return true, ""
+				命中 = m
+				break
 			}
 		}
-		return false, fmt.Sprintf("预期错误含「%s」，实际为：%s", c.ErrorContains, 消息[0])
+		if 命中 == "" {
+			return false, fmt.Sprintf("预期错误含「%s」，实际为：%s", c.ErrorContains, 消息[0])
+		}
+		// 层已实现时核对错误码：反例必须报出预期码，不能只靠「退出码非 0」。
+		if c.ErrorCode != "" && 层已实现[c.Layer] && !strings.Contains(命中, "["+c.ErrorCode+"]") {
+			return false, fmt.Sprintf("错误码不符：期望 %s，实际消息为 %s", c.ErrorCode, 命中)
+		}
+		return true, ""
 	default:
 		return false, "未知 expect：" + c.Expect
 	}
