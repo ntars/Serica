@@ -1,0 +1,3 @@
+;; 坏样例 2：两份 module，顶层只允许一个列表
+(module serica-v1 (version 0.1.0) (profile std))
+(module serica-v1 (version 0.1.0) (profile std))
