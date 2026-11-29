@@ -43,7 +43,7 @@ body:
       label: 位置
       description: 精确到章节号与行号。可用 `grep -n` 定位
       placeholder: |
-        spec/Serica-开发手册.md 第 1.8.2 节，第 1240 至 1255 行
+        《Serica 开发手册》第 1.8.2 节，第 1240 至 1255 行（唯一真源：/Users/ntars/Temp/开发手册/Serica-开发手册.md）
     validations:
       required: true
   - type: textarea

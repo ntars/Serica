@@ -1,6 +1,7 @@
 package lex
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -363,6 +364,22 @@ func init() {
 	全角标点['\u3008'] = TOK_尖括号开
 	全角标点['\u3009'] = TOK_尖括号闭
 	全角标点['\uFF61'] = TOK_全角小数点
+
+	// 词表与内置名按 rune 长度降序排列，保证最长匹配优先（§1.4.1）
+	按长优先(词表词, 词表类型)
+	sort.SliceStable(内置名表, func(i, j int) bool {
+		return len([]rune(内置名表[i])) > len([]rune(内置名表[j]))
+	})
+}
+
+// 按长优先 对词表做稳定的长度降序排序（不得破坏同长度词之间的原顺序）。
+func 按长优先(词 []string, 型 []TokenType) {
+	for i := 1; i < len(词); i++ {
+		for j := i; j > 0 && len([]rune(词[j])) > len([]rune(词[j-1])); j-- {
+			词[j], 词[j-1] = 词[j-1], 词[j]
+			型[j], 型[j-1] = 型[j-1], 型[j]
+		}
+	}
 }
 
 // 错误信息
@@ -471,13 +488,6 @@ func (l *Lexer) matchWord() (*Token, bool) {
 	for i := 0; i < len(词表词); i++ {
 		if strings.HasPrefix(chars, 词表词[i]) {
 			wordLen := len([]rune(词表词[i]))
-			// 确认下一个字符不是汉字（防止部分匹配）
-			nextRune := l.peekRuneAfter(词表词[i])
-			if nextRune != 0 && isChineseChar(nextRune) {
-				// 下一个字符是汉字，说明这不是完整匹配（如"停止循环"后面还有汉字）
-				// 继续尝试更短的词
-				continue
-			}
 			tok := Token{
 				Type:    词表类型[i],
 				Literal: 词表词[i],
@@ -501,11 +511,6 @@ func (l *Lexer) matchBuiltin() (*Token, bool) {
 	for _, name := range 内置名表 {
 		if strings.HasPrefix(chars, name) {
 			nameLen := len([]rune(name))
-			// 确认下一个字符不是汉字
-			nextRune := l.peekRuneAfter(name)
-			if nextRune != 0 && isChineseChar(nextRune) {
-				continue
-			}
 			tok := Token{
 				Type:    TOK_标识符, // 内置名作为特殊标识符处理
 				Literal: name,
@@ -555,12 +560,19 @@ func isIdentStart(r rune) bool {
 
 // 辅助：判断是否为标识符后续字符（汉字、`_`、ASCII 数字）
 func isIdentContinuation(r rune) bool {
-	return isChineseChar(r) || r == '_' || (r >= '0' && r <= '9')
+	return isChineseChar(r) || r == '_'
 }
 
 // 辅助：判断是否为半角空格或 Tab（报错）
 func isWhitespace(r rune) bool {
 	return r == ' ' || r == '\t'
+}
+
+// advanceN 连续前进 n 个 rune，逐字符维护行号与列号。
+func (l *Lexer) advanceN(n int) {
+	for i := 0; i < n; i++ {
+		l.advance()
+	}
 }
 
 // Tokenize 执行分词（1.4.1 算法）。
@@ -571,24 +583,44 @@ func (l *Lexer) Tokenize() ([]Token, []Error) {
 	for l.pos < len(l.source) {
 		r := l.currentRune()
 
-		// 1. 若是空白（半角空格/Tab）→ 报错「出现空格」
+		// 1. 半角空格 / Tab → 报错（零空格、顶格，R-SER-06）
 		if isWhitespace(r) {
-			l.errors = append(l.errors, Error{
-				Line:    l.line,
-				Column:  l.column,
-				Message: "出现空格",
-			})
+			msg := "出现空格：源码不许含半角空格或 Tab，词边界由虚词与全角标点决定"
+			if l.column == 1 {
+				msg = "行首不得缩进：Serica 一律顶格书写（R-SER-06）"
+			}
+			l.errors = append(l.errors, Error{Line: l.line, Column: l.column, Message: msg})
 			l.advance()
 			continue
 		}
 
-		// 2. 若是换行 → 输出「换行」token（仅用于行号统计与诊断，不参与语法）
-		if r == '\n' {
+		// 2. 换行 → 仅推进位置
+		if r == '\n' || r == '\r' {
 			l.advance()
 			continue
 		}
 
-		// 3. 若是全角标点 → 输出对应符号 token
+		// 3. 文本字面量：「…」『…』
+		if r == '「' || r == '『' {
+			closeRune := '」'
+			if r == '『' {
+				closeRune = '』'
+			}
+			if err := l.tokenizeTextLiteral(r, closeRune); err != nil {
+				l.errors = append(l.errors, *err)
+			}
+			continue
+		}
+
+		// 4. 行首圆括号 → 注释块（可跨行，至「）」止）
+		if r == '（' && l.column == 1 {
+			if err := l.tokenizeComment(); err != nil {
+				l.errors = append(l.errors, *err)
+			}
+			continue
+		}
+
+		// 5. 全角标点 → 对应符号 token
 		if tokType, ok := 全角标点[r]; ok {
 			l.tokens = append(l.tokens, Token{
 				Type:    tokType,
@@ -600,7 +632,7 @@ func (l *Lexer) Tokenize() ([]Token, []Error) {
 			continue
 		}
 
-		// 4. 若是 ASCII 数字 → 累积连续数字与至多一个小数点 → 数字 token
+		// 6. ASCII 数字 → 数字 token（至多一个小数点）
 		if isDigit(r) {
 			startCol := l.column
 			digitStart := l.pos
@@ -609,176 +641,196 @@ func (l *Lexer) Tokenize() ([]Token, []Error) {
 				r = l.currentRune()
 				if isDigit(r) {
 					l.advance()
-				} else if r == '.' && !hasDecimal {
-					hasDecimal = true
-					l.advance() // 半角小数点归一为全角
-				} else {
-					break
+					continue
 				}
+				if r == '.' || r == '．' {
+					if hasDecimal {
+						l.errors = append(l.errors, Error{
+							Line:    l.line,
+							Column:  l.column,
+							Message: "数字格式错误：出现第二个小数点，" + l.source[digitStart:l.pos] + " 无法解析",
+						})
+						l.advance()
+						continue
+					}
+					hasDecimal = true
+					l.advance()
+					continue
+				}
+				break
 			}
 			digitText := l.source[digitStart:l.pos]
-			l.tokens = append(l.tokens, Token{
-				Type:    TOK_数字,
-				Literal: digitText,
-				Line:    l.line,
-				Column:  startCol,
-			})
+			// 数字紧跟汉字/下划线 → 标识符以数字开头
+			if n := l.currentRune(); isIdentContinuation(n) && !l.wordStartsAt() {
+				idStart := l.pos
+				for isIdentContinuation(l.currentRune()) {
+					l.advance()
+				}
+				l.errors = append(l.errors, Error{
+					Line:    l.line,
+					Column:  startCol,
+					Message: "标识符不得以数字开头：「" + digitText + l.source[idStart:l.pos] + "」",
+				})
+				l.tokens = append(l.tokens, Token{Type: TOK_标识符, Literal: digitText + l.source[idStart:l.pos], Line: l.line, Column: startCol})
+				continue
+			}
+			l.tokens = append(l.tokens, Token{Type: TOK_数字, Literal: digitText, Line: l.line, Column: startCol})
 			continue
 		}
 
-		// 5. 否则（汉字或 `_`）→ 进入标识符/词匹配，两级优先
+		// 7. 汉字或 `_` → 内置名 / 词表 / 标识符
 		if isIdentStart(r) {
-			// 5.a. 先在「内置名表」里取最长命中（≤8 汉字）
 			if tok, ok := l.matchBuiltin(); ok {
 				l.tokens = append(l.tokens, *tok)
 				continue
 			}
-
-			// 5.b. 再在「词表」里取最长匹配
 			if tok, ok := l.matchWord(); ok {
+				// 「段结束。」的句号属于段收束的一部分，随词一起吞掉
+				if tok.Type == TOK_段结束 && l.currentRune() == '。' {
+					l.tokens = append(l.tokens, *tok)
+					l.advance()
+					continue
+				}
 				l.tokens = append(l.tokens, *tok)
+				// 汇编： → 原样扫描到「汇编结束。」
+				if strings.HasSuffix(tok.Literal, "：") && strings.HasPrefix(tok.Literal, "汇编") {
+					// 段关键字的「：」已随词吞掉，无需再补冒号 token
+					if err := l.tokenizeAssembly(); err != nil {
+						l.errors = append(l.errors, *err)
+					}
+				}
 				continue
 			}
 
-			// 5.c. 都未命中 → 把当前一个汉字并入标识符缓冲，位置前移 1
-			// 累积整个标识符（汉字、`_`、ASCII 数字）
 			startCol := l.column
 			idStart := l.pos
 			for {
-				r = l.currentRune()
-				if isIdentContinuation(r) {
-					l.advance()
-				} else {
+				if l.pos > idStart && l.wordStartsAt() {
+					break // 标识符在词表词/内置名之前截断（§1.4.2：标识符不得包含词表词）
+				}
+				if !isIdentContinuation(l.currentRune()) {
 					break
 				}
+				l.advance()
 			}
 			idLiteral := l.source[idStart:l.pos]
-
-			// 5.d. 标识符缓冲非空且下一步命中内置名或词表词 → 先输出标识符 token，再处理
 			l.tokens = append(l.tokens, Token{
 				Type:    TOK_标识符,
 				Literal: idLiteral,
 				Line:    l.line,
 				Column:  startCol,
 			})
+			// 小数点只能出现在数字字面量内部
+			if n := l.currentRune(); n == '.' || n == '．' {
+				l.errors = append(l.errors, Error{
+					Line:    l.line,
+					Column:  l.column,
+					Message: "数字格式错误：小数点「" + string(n) + "」不能接在标识符「" + idLiteral + "」之后",
+				})
+			}
 			continue
 		}
 
-		// 未知字符 → 报错
-		l.errors = append(l.errors, Error{
-			Line:    l.line,
-			Column:  l.column,
-			Message: "未知字符",
-		})
+		// 8. 其余字符 → 报错
+		var msg string
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
+			msg = "标识符不得包含 ASCII 字母「" + string(r) + "」，标识符只由汉字与下划线组成"
+		case r > 32 && r < 127:
+			msg = "半角字符「" + string(r) + "」不允许，须写成全角符号"
+		default:
+			msg = "符号「" + string(r) + "」不在符号表 13 类内"
+		}
+		l.errors = append(l.errors, Error{Line: l.line, Column: l.column, Message: msg})
 		l.advance()
 	}
 
-	// 6. 文件结束 → 输出 EOF token
-	l.tokens = append(l.tokens, Token{
-		Type:   TOK_EOF,
-		Line:   l.line,
-		Column: l.column,
-	})
-
+	// 9. 文件结束 → EOF token
+	l.tokens = append(l.tokens, Token{Type: TOK_EOF, Line: l.line, Column: l.column})
 	return l.tokens, l.errors
 }
 
-// 处理文本字面量（「」或『』包裹的内容）
-func (l *Lexer) tokenizeTextLiteral(quoteOpen rune, quoteClose rune) ([]Token, error) {
-	var tokens []Token
-	startCol := l.column
-
-	// 跳过左引号
-	l.advance()
-
-	// 累积直到右引号或文件结束
+// tokenizeTextLiteral 处理「…」或『…』。字面量内容作为 TOK_文本字面量 的 Literal（不含引号）。
+func (l *Lexer) tokenizeTextLiteral(quoteOpen rune, quoteClose rune) *Error {
+	startLine, startCol := l.line, l.column
+	l.advance() // 跳过左引号
+	contentStart := l.pos
 	for l.pos < len(l.source) {
 		r := l.currentRune()
 		if r == quoteClose {
-			textContent := l.source[startCol:l.pos]
 			l.tokens = append(l.tokens, Token{
 				Type:    TOK_文本字面量,
-				Literal: textContent,
-				Line:    l.line,
+				Literal: l.source[contentStart:l.pos],
+				Line:    startLine,
 				Column:  startCol,
 			})
 			l.advance() // 跳过右引号
-			return tokens, nil
+			return nil
 		}
 		if r == '\n' {
-			// 跨行文本不允许
-			return nil, Error{
-				Line:    l.line,
-				Column:  l.column,
-				Message: "文本缺少右引号「" + string(quoteClose) + "」",
-			}
+			return &Error{Line: l.line, Column: l.column, Message: "文本引号未闭合：跨行文本不允许，缺少右引号「" + string(quoteClose) + "」"}
 		}
 		l.advance()
 	}
-
-	// 文件结束未找到右引号
-	return nil, Error{
-		Line:    l.line,
-		Column:  l.column,
-		Message: "文本缺少右引号「" + string(quoteClose) + "」",
-	}
+	return &Error{Line: startLine, Column: startCol, Message: "文本引号未闭合：缺少右引号「" + string(quoteClose) + "」"}
 }
 
-// 处理注释（（）包裹的内容）
-func (l *Lexer) tokenizeComment() ([]Token, error) {
-	// 跳过左括号
-	l.advance()
-
+// tokenizeComment 处理行首注释块（…）。注释内容必须以「。」结尾。
+func (l *Lexer) tokenizeComment() *Error {
+	startLine, startCol := l.line, l.column
+	l.advance() // 跳过（
+	contentStart := l.pos
 	for l.pos < len(l.source) {
-		r := l.currentRune()
-		if r == '）' {
-			l.advance() // 跳过右括号
-			return nil, nil
+		if l.currentRune() == '）' {
+			content := strings.TrimSpace(l.source[contentStart:l.pos])
+			l.advance() // 跳过）
+			_ = content
+			return nil
 		}
-		if r == '\n' {
-			// 注释可跨行（因为）是终止符，换行不终止）
-			l.advance()
-		} else {
-			l.advance()
-		}
+		l.advance()
 	}
-
-	return nil, Error{
-		Line:    l.line,
-		Column:  l.column,
-		Message: "注释缺少右括号「）」",
-	}
+	return &Error{Line: startLine, Column: startCol, Message: "注释括号未闭合：缺少右括号「）」，注释可以跨行"}
 }
 
-// 处理汇编段（：之后到 汇编结束。之间的全部字节原样保留）
-func (l *Lexer) tokenizeAssembly() ([]Token, error) {
-
+// tokenizeAssembly 处理汇编段体：从当前位置原样读到行首「汇编结束。」。
+func (l *Lexer) tokenizeAssembly() *Error {
+	startLine, startCol := l.line, l.column
+	bodyStart := l.pos
 	for l.pos < len(l.source) {
 		lineStart := l.pos
-		// 读取一行
 		for l.pos < len(l.source) && l.source[l.pos] != '\n' {
-			l.pos++
+			l.advance()
 		}
-		lineContent := l.source[lineStart:l.pos]
-
-		// 检查是否是"汇编结束。"
-		if strings.TrimSpace(lineContent) == "汇编结束。" {
-			l.tokens = append(l.tokens, Token{
-				Type:    TOK_汇编结束,
-				Literal: "汇编结束。",
-				Line:    l.line,
-				Column:  l.column,
-			})
-			l.advance() // 跳过"汇编结束。"后的换行（如果有）
-			return nil, nil
+		lineText := l.source[lineStart:l.pos]
+		if strings.TrimSpace(lineText) == "汇编结束。" {
+			body := l.source[bodyStart:lineStart]
+			if strings.TrimSpace(body) != "" {
+				l.tokens = append(l.tokens, Token{Type: TOK_标识符, Literal: strings.TrimSpace(body), Line: startLine, Column: startCol})
+			}
+			l.tokens = append(l.tokens, Token{Type: TOK_汇编结束, Literal: "汇编结束。", Line: l.line, Column: 1})
+			l.advance() // 跳过换行
+			return nil
 		}
-
-		l.advance() // 跳过换行符
+		if l.currentRune() == '\n' {
+			l.advance()
+		}
 	}
+	return &Error{Line: startLine, Column: startCol, Message: "汇编段未收束：缺少「汇编结束。」"}
+}
 
-	return nil, Error{
-		Line:    l.line,
-		Column:  l.column,
-		Message: "汇编段缺少「汇编结束。」",
+// wordStartsAt 判断当前位置是否开始一个词表词或内置名（带边界校验）。
+// 标识符累积到词表词前必须截断（§1.4.2：标识符不得包含词表词）。
+func (l *Lexer) wordStartsAt() bool {
+	rest := l.source[l.pos:]
+	for i := 0; i < len(词表词); i++ {
+		if strings.HasPrefix(rest, 词表词[i]) {
+			return true
+		}
 	}
+	for _, name := range 内置名表 {
+		if strings.HasPrefix(rest, name) {
+			return true
+		}
+	}
+	return false
 }

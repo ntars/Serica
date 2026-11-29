@@ -17,7 +17,7 @@ func (e Error) Error() string {
 
 // 文章（顶层）
 type Article struct {
-	Name    string // 篇名
+	Name     string // 篇名
 	Sections []Section
 }
 
@@ -61,8 +61,8 @@ type TypeSection struct {
 func (s *TypeSection) SectionKind() string { return "类型" }
 
 type TypeEntry struct {
-	Name      string // 标识符（类型名）
-	BaseType  string // 基础类型名（整数、文本等）
+	Name        string   // 标识符（类型名）
+	BaseType    string   // 基础类型名（整数、文本等）
 	Constraints []string // 约束词（可比较、可复制等，可选）
 }
 
@@ -75,12 +75,12 @@ type RecordSection struct {
 func (s *RecordSection) SectionKind() string { return "记录" }
 
 type RecordEntry struct {
-	Name    string // 标识符（记录名）
-	Fields  []RecordField
+	Name   string // 标识符（记录名）
+	Fields []RecordField
 }
 
 type RecordField struct {
-	Name   string // 字段名（标识符）
+	Name    string // 字段名（标识符）
 	TypeRef string // 类型引用
 }
 
@@ -106,20 +106,20 @@ type UnionSection struct {
 func (s *UnionSection) SectionKind() string { return "联合" }
 
 type UnionEntry struct {
-	Name   string // 标识符（联合成员名）
+	Name    string // 标识符（联合成员名）
 	TypeRef string // 类型引用
 }
 
 // 输入段
 type InputSection struct {
-	Name    string // 输入：
-	Params  []InputParam
+	Name   string // 输入：
+	Params []InputParam
 }
 
 func (s *InputSection) SectionKind() string { return "输入" }
 
 type InputParam struct {
-	Name  string // 标识符（参数名）
+	Name    string // 标识符（参数名）
 	TypeRef string // 类型引用
 }
 
@@ -132,30 +132,30 @@ type SetSection struct {
 func (s *SetSection) SectionKind() string { return "设定" }
 
 type SetEntry struct {
-	Name  string // 标识符（变量名）
+	Name    string // 标识符（变量名）
 	TypeRef string // 类型引用
 }
 
 // 导出段
 type ExportSection struct {
-	Name    string // 导出：
-	Names   []string // 标识符列表（导出的名称）
+	Name  string   // 导出：
+	Names []string // 标识符列表（导出的名称）
 }
 
 func (s *ExportSection) SectionKind() string { return "导出" }
 
 // 锁段
 type LockSection struct {
-	Name    string // 锁：
-	Names   []string // 标识符列表（加锁的变量名）
+	Name  string   // 锁：
+	Names []string // 标识符列表（加锁的变量名）
 }
 
 func (s *LockSection) SectionKind() string { return "锁" }
 
 // 线程段
 type ThreadSection struct {
-	Name    string // 线程：
-	Body    []Statement
+	Name string // 线程：
+	Body []Statement
 }
 
 func (s *ThreadSection) SectionKind() string { return "线程" }
@@ -170,42 +170,43 @@ func (s *ChannelSection) SectionKind() string { return "通道" }
 
 // 函数段
 type FunctionSection struct {
-	Name      string // 函数：
-	Params    []FuncParam
+	Name       string // 函数：
+	Params     []FuncParam
 	ResultType string // 结果类型（可选）
-	Body      []Statement
+	Body       []Statement
 }
 
 func (s *FunctionSection) SectionKind() string { return "函数" }
 
 type FuncParam struct {
-	Name  string // 标识符（参数名）
+	Name    string // 标识符（参数名）
 	TypeRef string // 类型引用
 }
 
 // 通用段（泛型函数）
 type GenericSection struct {
-	Name      string // 通用：
+	Name       string   // 通用：
 	TypeParams []string // 类型参数列表
-	Params    []FuncParam
+	Params     []FuncParam
 	ResultType string // 结果类型（可选）
-	Body      []Statement
+	Body       []Statement
 }
 
 func (s *GenericSection) SectionKind() string { return "通用" }
 
 // 规则段
 type RuleSection struct {
-	Name    string // 规则：
-	Body    []Statement
+	Name string // 规则：
+	Body []Statement
 }
 
 func (s *RuleSection) SectionKind() string { return "规则" }
 
 // 循环段
 type LoopSection struct {
-	Name    string // 循环：
-	Body    []Statement
+	Name      string // 循环：
+	Condition Expr   // 只要条件（可选，「循环：只要…。」）
+	Body      []Statement
 }
 
 func (s *LoopSection) SectionKind() string { return "循环" }
@@ -215,28 +216,28 @@ type MatchSection struct {
 	Name     string // 匹配：
 	Subject  Expr   // 被匹配的表达式
 	Cases    []MatchCase
-	Fallback *Statement // 其他：分支（可选）
+	Fallback *OtherSection // 其他：分支（可选）
 }
 
 func (s *MatchSection) SectionKind() string { return "匹配" }
 
 type MatchCase struct {
-	Pattern Expr   // 模式（值或标识符）
+	Pattern Expr // 模式（值或标识符）
 	Body    []Statement
 }
 
 // 情形段（匹配分支内的条件）
 type CaseSection struct {
-	Name    string // 情形：
-	Body    []Statement
+	Name string // 情形：
+	Body []Statement
 }
 
 func (s *CaseSection) SectionKind() string { return "情形" }
 
 // 其他段（匹配默认分支）
 type OtherSection struct {
-	Name    string // 其他：
-	Body    []Statement
+	Name string // 其他：
+	Body []Statement
 }
 
 func (s *OtherSection) SectionKind() string { return "其他" }
@@ -245,62 +246,64 @@ func (s *OtherSection) SectionKind() string { return "其他" }
 type TrySection struct {
 	Name    string // 尝试：
 	Body    []Statement
+	Catch   *ErrorSection   // 出错：分支（必需）
+	Finally *FinallySection // 收尾：分支（可选）
 }
 
 func (s *TrySection) SectionKind() string { return "尝试" }
 
 // 出错段（异常处理）
 type ErrorSection struct {
-	Name    string // 出错：
-	Body    []Statement
+	Name string // 出错：
+	Body []Statement
 }
 
 func (s *ErrorSection) SectionKind() string { return "出错" }
 
 // 收尾段
 type FinallySection struct {
-	Name    string // 收尾：
-	Body    []Statement
+	Name string // 收尾：
+	Body []Statement
 }
 
 func (s *FinallySection) SectionKind() string { return "收尾" }
 
 // 并行段
 type ParallelSection struct {
-	Name    string // 并行：
-	Body    []Statement
+	Name string // 并行：
+	Body []Statement
 }
 
 func (s *ParallelSection) SectionKind() string { return "并行" }
 
 // 系统段（裸机/硬件相关）
 type SystemSection struct {
-	Name    string // 系统：
-	Body    []Statement
+	Name string // 系统：
+	Body []Statement
 }
 
 func (s *SystemSection) SectionKind() string { return "系统" }
 
 // 汇编段
 type AssemblySection struct {
-	Name    string // 汇编：
-	Code    string // 原始汇编代码（原样保留）
+	Name string // 汇编：
+	Code string // 原始汇编代码（原样保留）
 }
 
 func (s *AssemblySection) SectionKind() string { return "汇编" }
 
 // 例段（示例程序）
 type ExampleSection struct {
-	Name    string // 例：
-	Body    []Statement
+	Name string // 例：
+	Body []Statement
 }
 
 func (s *ExampleSection) SectionKind() string { return "例" }
 
 // 输出段
 type OutputSection struct {
-	Name    string // 输出：
-	Values  []Expr   // 要输出的表达式列表
+	Name   string // 输出：
+	Values []Expr // 要输出的表达式列表
 }
 
 func (s *OutputSection) SectionKind() string { return "输出" }
@@ -313,7 +316,7 @@ type Expr interface {
 
 // 数字字面量
 type NumberLit struct {
-	Value string // 原始文本（整数或小数）
+	Value   string // 原始文本（整数或小数）
 	IsFloat bool
 }
 
@@ -349,16 +352,16 @@ func (i *IdentRef) ExprKind() string { return "标识符" }
 
 // 索引访问（列表[整数]、数组[整数]）
 type IndexExpr struct {
-	Target Expr   // 目标（列表或数组表达式）
-	Index  Expr   // 索引表达式
+	Target Expr // 目标（列表或数组表达式）
+	Index  Expr // 索引表达式
 }
 
 func (i *IndexExpr) ExprKind() string { return "索引" }
 
 // 函数调用
 type CallExpr struct {
-	Name   string // 函数名（标识符或内置名）
-	Args   []Expr // 参数列表
+	Name string // 函数名（标识符或内置名）
+	Args []Expr // 参数列表
 }
 
 func (c *CallExpr) ExprKind() string { return "调用" }
@@ -374,8 +377,8 @@ func (b *BinaryExpr) ExprKind() string { return "二元运算" }
 
 // 一元运算
 type UnaryExpr struct {
-	Op   string // 运算符（负、取反）
-	Operand Expr // 操作数
+	Op      string // 运算符（负、取反）
+	Operand Expr   // 操作数
 }
 
 func (u *UnaryExpr) ExprKind() string { return "一元运算" }
@@ -455,9 +458,17 @@ type Statement interface {
 	StmtKind() string
 }
 
+// 嵌套容器段作为语句（规则段里嵌循环/匹配/尝试/并行/系统段，§1.5.2）
+type SectionStmt struct {
+	Section Section // 被嵌套的容器段
+}
+
+func (s *SectionStmt) StmtKind() string { return "段" }
+
 // 赋值语句（记为）
 type AssignStmt struct {
 	Target string // 标识符名
+	Index  Expr   // 索引（「甲的第1项记为…」时非空，§1.6 句 11）
 	Value  Expr   // 右侧表达式
 }
 
@@ -465,7 +476,7 @@ func (a *AssignStmt) StmtKind() string { return "赋值" }
 
 // 条件语句（如果）
 type IfStmt struct {
-	Condition Expr   // 条件表达式
+	Condition Expr // 条件表达式
 	ThenBody  []Statement
 	ElseBody  []Statement // 否则：分支（可选）
 }
