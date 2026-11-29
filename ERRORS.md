@@ -216,3 +216,17 @@
 ## R-SER-76 Rust 全局读写要走 env 前缀
 - 现象：`cannot find value jie_guo`、`env.u5f53qian` 借用冲突。
 - 改法：`(*渲染).全()` 把全局名替换成 `env.名`（`assign/ret/print*/throw` 的 A 字段也替换）；函数内调用自动前置 `env` 实参。
+
+## R-SER-77 setjmp 写在辅助函数里导致 longjmp 跳进已销毁的栈帧
+- 现象：嵌套 try 的夹具一抛就段错误。
+- 原因：`serica_try_push` 内部 `setjmp(t->buf)`，函数返回后帧已销毁，`longjmp` 跳回即 UB。
+- 改法：拆成 `serica_try_enter(t)` + 宏 `#define SERICA_TRY(t) (serica_try_enter(&(t)), setjmp((t).buf))`，setjmp 落在调用方帧。
+
+## R-SER-78 throw 已经弹栈，catch 再弹一次会丢掉外层帧
+- 现象：三层嵌套里外层错误变成「未捕获异常」并以 70 退出。
+- 原因：`serica_throw` 已把 `serica_try_top` 恢复到 `t->prev`，catch 块里又调 `serica_try_pop()` 把外层帧也弹了。
+- 改法：约定「抛出去的那一层由 throw 负责弹栈」，catch 路径不再 pop；pop 只用于正常完成路径。
+
+## R-SER-79 Go 测试把 error 当成 exit code 传参
+- 现象：`未捕获异常退出码应为 70，实为 exit status 70`。
+- 改法：`退出码(出错)` 传 error 值，不要传 `err`（那是 `Output()` 的返回值）。
