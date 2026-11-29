@@ -1,0 +1,3 @@
+;; 坏样例 3：顶层出现 §2.3 之外的小子句
+(module serica-v1 (version 0.1.0) (profile std)
+  (macro swap (params (a Int64))))

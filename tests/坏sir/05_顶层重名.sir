@@ -1,0 +1,4 @@
+;; 坏样例 5：两个同名函数
+(module serica-v1 (version 0.1.0) (profile std)
+  (func add (params (a Int64)) (result Int64) (body (return a)))
+  (func add (params (b Int64)) (result Int64) (body (return b))))

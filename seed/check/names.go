@@ -329,7 +329,54 @@ func (t *名表) 检查语句(st parse.Statement, 局部 map[string]bool, 参数
 	case *parse.AtomicStmt:
 		t.检查项(s.Val, 局部)
 	case *parse.SectionStmt:
-		t.检查段(s.Section)
+		// 嵌套容器段与所在函数共享局部名字（§1.9.1），不能开新作用域
+		switch v := s.Section.(type) {
+		case *parse.LoopSection:
+			if v.Condition != nil {
+				t.检查项(v.Condition, 局部)
+			}
+			for _, b := range v.Body {
+				t.检查语句(b, 局部, 参数, 段名)
+			}
+		case *parse.MatchSection:
+			if v.Subject != nil {
+				t.检查项(v.Subject, 局部)
+			}
+			for _, c := range v.Cases {
+				for _, b := range c.Body {
+					t.检查语句(b, 局部, 参数, 段名)
+				}
+			}
+			if v.Fallback != nil {
+				for _, b := range v.Fallback.Body {
+					t.检查语句(b, 局部, 参数, 段名)
+				}
+			}
+		case *parse.TrySection:
+			for _, b := range v.Body {
+				t.检查语句(b, 局部, 参数, 段名)
+			}
+			if v.Catch != nil {
+				for _, b := range v.Catch.Body {
+					t.检查语句(b, 局部, 参数, 段名)
+				}
+			}
+			if v.Finally != nil {
+				for _, b := range v.Finally.Body {
+					t.检查语句(b, 局部, 参数, 段名)
+				}
+			}
+		case *parse.ParallelSection:
+			for _, b := range v.Body {
+				t.检查语句(b, 局部, 参数, 段名)
+			}
+		case *parse.SystemSection:
+			for _, b := range v.Body {
+				t.检查语句(b, 局部, 参数, 段名)
+			}
+		default:
+			t.检查段(s.Section)
+		}
 	}
 }
 

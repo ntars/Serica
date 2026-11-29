@@ -8,7 +8,9 @@ import (
 
 	"serica/seed/check"
 	"serica/seed/lex"
+	"serica/seed/lower"
 	"serica/seed/parse"
+	"serica/seed/sir"
 )
 
 func printUsage() {
@@ -129,7 +131,7 @@ func 解析一篇(filename string) (*parse.Article, bool) {
 		return article, false
 	}
 
-	fmt.Printf("%s: 词法 %d tokens，语法通过，名字通过，类型通过\n", filepath.Base(filename), len(tokens))
+	fmt.Fprintf(os.Stderr, "%s: 词法 %d tokens，语法通过，名字通过，类型通过\n", filepath.Base(filename), len(tokens))
 	return article, true
 }
 
@@ -615,9 +617,83 @@ func exprListToString(exprs []parse.Expr) string {
 	return strings.Join(parts, "、")
 }
 
+// cmdIR 产出 `.sir`（手册 T-M3-02）。用法：serica ir <file> [--layer 2] [-o out.sir]
 func cmdIR(args []string) {
-	fmt.Println("IR 生成器尚未实现（M3）")
-	os.Exit(1)
+	层 := 2
+	输出 := ""
+	var 文件 string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--layer":
+			if i+1 < len(args) {
+				i++
+				fmt.Sscanf(args[i], "%d", &层)
+			}
+		case "-o", "--output":
+			if i+1 < len(args) {
+				i++
+				输出 = args[i]
+			}
+		default:
+			文件 = args[i]
+		}
+	}
+	if 文件 == "" {
+		fmt.Println("用法：serica ir <file> [--layer 2] [-o out.sir]")
+		os.Exit(2)
+	}
+	文章, ok := 解析一篇(文件)
+	if !ok {
+		os.Exit(1)
+	}
+	if 层 != 2 {
+		fmt.Printf("第 %d 层尚未实现（M5 之后）\n", 层)
+		os.Exit(1)
+	}
+	模块 := lower.Lower(文章)
+	if 错误 := sir.Validate(模块); len(错误) > 0 {
+		for _, e := range 错误 {
+			fmt.Println(e.Error())
+		}
+		os.Exit(1)
+	}
+	文本 := sir.PrintModule(模块)
+	if 输出 != "" {
+		if err := os.WriteFile(输出, []byte(文本+"\n"), 0o644); err != nil {
+			fmt.Printf("写文件失败：%v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	fmt.Print(文本)
+	fmt.Println()
+}
+
+// cmdSIR 校验一个 `.sir` 文件（手册 T-M3-03）。
+func cmdSIR(args []string) {
+	if len(args) == 0 {
+		fmt.Println("用法：serica sir <file.sir>")
+		os.Exit(2)
+	}
+	源, err := os.ReadFile(args[0])
+	if err != nil {
+		fmt.Printf("错误：无法读取文件 %s: %v\n", args[0], err)
+		os.Exit(1)
+	}
+	根, 解析错 := sir.Parse(string(源))
+	if len(解析错) > 0 {
+		for _, e := range 解析错 {
+			fmt.Printf("%s:%s\n", filepath.Base(args[0]), e.Error())
+		}
+		os.Exit(1)
+	}
+	if 诊断 := sir.Validate(根); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			fmt.Printf("%s:%s\n", filepath.Base(args[0]), e.Error())
+		}
+		os.Exit(1)
+	}
+	fmt.Printf("%s: .sir 校验通过\n", filepath.Base(args[0]))
 }
 
 func cmdBuild(args []string) {
@@ -670,6 +746,8 @@ func main() {
 		cmdARC(args)
 	case "ir":
 		cmdIR(args)
+	case "sir":
+		cmdSIR(args)
 	case "build":
 		cmdBuild(args)
 	case "run":
