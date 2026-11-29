@@ -1,0 +1,575 @@
+// 三个目标语言的渲染器：把三地址程序写成 Go / C / Rust 源码（T-M5-01..03）。
+package emit
+
+import (
+	"fmt"
+	"strings"
+
+	"serica/seed/sir"
+)
+
+// ---------- 公共 ----------
+
+type 渲染 struct {
+	程   *程序
+	b    strings.Builder
+	缩   int
+	语言 string
+}
+
+func (r *渲染) 行(s string) {
+	r.b.WriteString(strings.Repeat("    ", r.缩))
+	r.b.WriteString(s)
+	r.b.WriteString("\n")
+}
+
+func (r *渲染) 空行() { r.b.WriteString("\n") }
+
+func (r *渲染) 类型(t string) string {
+	switch r.语言 {
+	case "go":
+		return goType(t)
+	case "c":
+		return cType(t)
+	default:
+		return rustType(t)
+	}
+}
+
+func goType(t string) string {
+	switch t {
+	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+		return "int64"
+	case "Float64", "小数":
+		return "float64"
+	case "Bool", "真假":
+		return "bool"
+	case "Text", "文本":
+		return "string"
+	case "Unit", "空":
+		return ""
+	}
+	if strings.HasPrefix(t, "(list") || t == "list" {
+		return "*LList"
+	}
+	return t
+}
+
+func cType(t string) string {
+	switch t {
+	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+		return "long long"
+	case "Float64", "小数":
+		return "double"
+	case "Bool", "真假":
+		return "int"
+	case "Text", "文本":
+		return "SText*"
+	case "Unit", "空":
+		return "void"
+	}
+	if strings.HasPrefix(t, "(list") || t == "list" {
+		return "SList*"
+	}
+	return "struct " + t
+}
+
+func rustType(t string) string {
+	switch t {
+	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+		return "i64"
+	case "Float64", "小数":
+		return "f64"
+	case "Bool", "真假":
+		return "bool"
+	case "Text", "文本":
+		return "String"
+	case "Unit", "空":
+		return ""
+	}
+	if strings.HasPrefix(t, "(list") || t == "list" {
+		return "LList"
+	}
+	return t
+}
+
+func (r *渲染) 转字面(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, c := range []byte(s) {
+		switch c {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if c < 0x20 {
+				b.WriteString(fmt.Sprintf(`\x%02x`, c))
+			} else {
+				b.WriteByte(c)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// 表达式块 把一条指令的值写成当前语言的表达式。
+func (r *渲染) 值(条 指令) (string, bool) {
+	switch 条.K {
+	case "bin":
+		a, b := 条.P[0], 条.P[1]
+		switch 条.B {
+		case "mod":
+			return fmt.Sprintf("%s %% %s", a, b), true
+		}
+		return fmt.Sprintf("%s %s %s", a, 算符[条.B], b), true
+	case "cmp":
+		a, b := 条.P[0], 条.P[1]
+		if len(条.P) == 1 {
+			switch 条.B {
+			case "not":
+				return "!" + a, true
+			}
+			return a, true
+		}
+		switch 条.B {
+		case "teq":
+			if r.语言 == "c" {
+				return fmt.Sprintf("rt_text_eq(%s, %s)", a, b), true
+			}
+			return fmt.Sprintf("%s == %s", a, b), true
+		case "tne":
+			if r.语言 == "c" {
+				return fmt.Sprintf("!rt_text_eq(%s, %s)", a, b), true
+			}
+			return fmt.Sprintf("%s != %s", a, b), true
+		case "and":
+			return fmt.Sprintf("%s && %s", a, b), true
+		case "or":
+			return fmt.Sprintf("%s || %s", a, b), true
+		}
+		return fmt.Sprintf("%s %s %s", a, 算符[条.B], b), true
+	}
+	return "", false
+}
+
+var 算符 = map[string]string{
+	"add": "+", "sub": "-", "mul": "*", "div": "/", "neg": "-",
+	"eq": "==", "ne": "!=", "gt": ">", "lt": "<", "ge": ">=", "le": "<=",
+	"shl": "<<", "shr": ">>", "band": "&", "bor": "|", "bxor": "^",
+}
+
+// ---------- 函数体 ----------
+
+func (r *渲染) 函数签名(f *函数程序) string {
+	参数 := make([]string, 0, len(f.参数))
+	for _, p := range f.参数 {
+		参数 = append(参数, p.名+" "+r.类型(p.类型))
+	}
+	结 := r.类型(f.结果)
+	switch r.语言 {
+	case "go":
+		if 结 == "" {
+			return fmt.Sprintf("func %s(%s) {", f.名, strings.Join(参数, ", "))
+		}
+		return fmt.Sprintf("func %s(%s) %s {", f.名, strings.Join(参数, ", "), 结)
+	case "c":
+		结 = cType(f.结果)
+		return fmt.Sprintf("%s %s(%s) {", 结, f.名, 参数字符串C(f.参数))
+	default:
+		return fmt.Sprintf("fn %s(%s) -> %s {", f.名, 参数字符串Rust(f), 结)
+	}
+}
+
+func 参数字符串C(ps []字段) string {
+	if len(ps) == 0 {
+		return "void"
+	}
+	var 段 []string
+	for _, p := range ps {
+		段 = append(段, cType(p.类型)+" "+p.名)
+	}
+	return strings.Join(段, ", ")
+}
+
+func 参数字符串Rust(f *函数程序) string {
+	var 段 []string
+	for _, p := range f.参数 {
+		段 = append(段, p.名+": "+rustType(p.类型))
+	}
+	return strings.Join(段, ", ")
+}
+
+func (r *渲染) 发指令(条 指令) {
+	switch 条.K {
+	case "bin", "cmp":
+		if 表达, ok := r.值(条); ok {
+			r.发声明(指令{K: "decl", A: 条.A, B: 表达, T: 条.T})
+		}
+	case "textlit":
+		r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(条.B), T: "Text"})
+	case "decl":
+		r.发声明(条)
+	case "assign":
+		r.发赋值(条)
+	case "if":
+		r.行("if " + 条.A + " {")
+		r.缩++
+	case "else":
+		r.缩--
+		r.行("} else {")
+		r.缩++
+	case "endif":
+		r.缩--
+		r.行("}")
+	case "loop":
+		r.行("for {")
+		r.缩++
+	case "loopcheck":
+		r.行("if !(" + 条.A + ") { break }")
+	case "loopend":
+		r.缩--
+		r.行("}")
+	case "break":
+		r.行("break")
+	case "continue":
+		r.行("continue")
+	case "ret":
+		r.行("return " + 条.A)
+	case "retunit":
+		if r.类型(条.T) == "" {
+			r.行("return")
+			return
+		}
+		r.行("return " + 零字面(r.语言, 条.T))
+	case "printtext":
+		r.行("rt_print_text(" + 条.A + ")")
+	case "printi64":
+		r.行("rt_print_i64(" + 条.A + ")")
+	case "printf64":
+		r.行("rt_print_f64(" + 条.A + ")")
+	case "printlit":
+		r.行("rt_print_lit(" + r.转字面(条.A) + ")")
+	case "throw":
+		r.行("rt_panic(" + 条.A + ")")
+	case "call":
+		r.发调用(条)
+	}
+}
+
+func 零字面(语言, t string) string {
+	switch 语言 {
+	case "go":
+		switch goType(t) {
+		case "":
+			return "0"
+		case "int64":
+			return "0"
+		case "float64":
+			return "0.0"
+		case "bool":
+			return "false"
+		case "string":
+			return `""`
+		case "*LList":
+			return "rt_new_list()"
+		}
+	case "c":
+		switch cType(t) {
+		case "long long":
+			return "0"
+		case "double":
+			return "0.0"
+		case "int":
+			return "0"
+		case "SText*":
+			return "rt_empty_text()"
+		case "SList*":
+			return "rt_new_list()"
+		}
+	case "rust":
+		switch rustType(t) {
+		case "i64":
+			return "0"
+		case "f64":
+			return "0.0"
+		case "bool":
+			return "false"
+		case "String":
+			return "String::new()"
+		case "LList":
+			return "LList::new()"
+		}
+	}
+	return ""
+}
+
+func (r *渲染) 发声明(条 指令) {
+	local := 条.T
+	if local == "字段" {
+		r.行(条.A + " = " + 条.B + ";")
+		return
+	}
+	if 条.B == "record" {
+		switch r.语言 {
+		case "go":
+			r.行(fmt.Sprintf("var %s %s", 条.A, 条.T))
+		case "c":
+			r.行(fmt.Sprintf("struct %s %s;", 条.T, 条.A))
+		default:
+			r.行(fmt.Sprintf("let mut %s: %s = %s::default();", 条.A, 条.T, 条.T))
+		}
+		return
+	}
+	if 条.B == "field" {
+		r.行(fmt.Sprintf("%s := %s", 条.A, 条.C))
+		return
+	}
+	值 := 条.B
+	if 值 == `"` {
+		值 = 零字面(r.语言, 条.T)
+	} else if 值 == "nil" {
+		值 = 零字面(r.语言, 条.T)
+	}
+	if len(条.P) == 0 && 值 == "" {
+		值 = 零字面(r.语言, 条.T)
+	}
+	switch r.语言 {
+	case "go":
+		vt := goType(条.T)
+		if vt == "" {
+			r.行(fmt.Sprintf("%s := %s", 条.A, 值))
+			return
+		}
+		r.行(fmt.Sprintf("var %s %s = %s", 条.A, vt, 值))
+	case "c":
+		r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, 值))
+	default:
+		if rustType(条.T) == "" {
+			r.行(fmt.Sprintf("let %s = %s;", 条.A, 值))
+			return
+		}
+		r.行(fmt.Sprintf("let %s: %s = %s;", 条.A, rustType(条.T), 值))
+	}
+}
+
+func (r *渲染) 发赋值(条 指令) {
+	if 条.T == "字段" {
+		r.行(条.A + " = " + 条.B + ";")
+		return
+	}
+	switch r.语言 {
+	case "c":
+		r.行(fmt.Sprintf("%s = %s;", 条.A, 条.B))
+	default:
+		r.行(fmt.Sprintf("%s = %s", 条.A, 条.B))
+	}
+}
+
+func (r *渲染) 发调用(条 指令) {
+	实参 := strings.Join(条.P, ", ")
+	if 条.B == "rt_push" && len(条.P) >= 2 {
+		r.行(fmt.Sprintf("rt_push(%s, %s)", 条.P[0], 条.P[1]))
+		return
+	}
+	结 := r.类型(条.T)
+	if 条.A == "" || 结 == "" {
+		if r.语言 == "c" {
+			r.行(fmt.Sprintf("%s(%s);", 条.B, 实参))
+			return
+		}
+		r.行(fmt.Sprintf("%s(%s)", 条.B, 实参))
+		return
+	}
+	switch r.语言 {
+	case "go":
+		r.行(fmt.Sprintf("%s := %s(%s)", 条.A, 条.B, 实参))
+	case "c":
+		r.行(fmt.Sprintf("%s %s = %s(%s);", cType(条.T), 条.A, 条.B, 实参))
+	default:
+		r.行(fmt.Sprintf("let %s: %s = %s(%s);", 条.A, rustType(条.T), 条.B, 实参))
+	}
+}
+
+// ---------- 模块 ----------
+
+func 渲染Go(p *程序) string {
+	r := &渲染{程: p, 语言: "go"}
+	r.行("// 由 Serica 编译器生成（目标：Go）")
+	r.行("package main")
+	r.空行()
+	r.b.WriteString(go运行时代码)
+	r.空行()
+	for _, t := range 记录序(p) {
+		r.行(fmt.Sprintf("type %s struct {", t))
+		r.缩++
+		for _, f := range p.记录[t] {
+			r.行(f.名 + " " + goType(f.类型))
+		}
+		r.缩--
+		r.行("}")
+		r.空行()
+	}
+	for _, g := range p.全局 {
+		t := goType(g.类型)
+		if t == "" {
+			t = "int64"
+		}
+		r.行(fmt.Sprintf("var %s %s", g.名, t))
+	}
+	r.空行()
+	for _, f := range p.函数 {
+		r.发函数Go(f)
+	}
+	r.发主程序Go()
+	return r.b.String()
+}
+
+func (r *渲染) 发函数Go(f *函数程序) {
+	r.b.WriteString("\n")
+	r.行(r.函数签名(f))
+	r.缩++
+	for _, p := range f.参数 {
+		r.行("_ = " + p.名)
+	}
+	r.发函数体(f)
+	r.缩--
+	r.行("}")
+}
+
+func (r *渲染) 发函数体(f *函数程序) {
+	for _, 条 := range f.指令 {
+		r.发指令(条)
+	}
+}
+
+func (r *渲染) 发主程序Go() {
+	r.b.WriteString("\nfunc main() {\n")
+	r.缩++
+	p := r.程
+	for _, 例 := range p.例子 {
+		r.行("{")
+		r.缩++
+		值 := map[string]string{}
+		var 声明 []string
+		for _, st := range 例 {
+			if len(st.List) < 4 || st.List[0].Atom != "let" {
+				continue
+			}
+			名 := st.List[1].Atom
+			t := 类型串(st.List[2])
+			表, _ := 例值(r.程, st.List[3])
+			值[名] = 表
+			声明 = append(声明, fmt.Sprintf("var %s %s = %s", 名, goType(t), 表))
+		}
+		for _, 行 := range 声明 {
+			r.行(行)
+		}
+		实参 := make([]string, 0, len(p.规则.参数))
+		for _, 参 := range p.规则.参数 {
+			if _, ok := 值[参.名]; ok {
+				实参 = append(实参, 参.名)
+			} else {
+				实参 = append(实参, 零字面("go", 参.类型))
+			}
+		}
+		结果 := p.规则.结果
+		if goType(结果) == "" {
+			r.行(fmt.Sprintf("rule(%s)", strings.Join(实参, ", ")))
+		} else {
+			r.行(fmt.Sprintf("r := rule(%s)", strings.Join(实参, ", ")))
+			switch goType(结果) {
+			case "int64":
+				r.行("rt_print_i64(r)")
+			case "float64":
+				r.行("rt_print_f64(r)")
+			case "bool":
+				r.行("rt_print_bool(r)")
+			case "string":
+				r.行("rt_print_textln(r)")
+			}
+		}
+		r.缩--
+		r.行("}")
+	}
+	r.缩--
+	r.行("}")
+}
+
+// 字面值 把 .sir 字面量转成目标语言的源码（仅示例实参用，按 Go 语法；C/Rust 复用时做替换）。
+// 例值 把例段右值写成目标语言表达式（记录构造按字段名展开）。
+func 例值(p *程序, n *sir.Node) (string, bool) {
+	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "call" {
+		if _, ok := p.记录[n.List[1].Atom]; ok {
+			var 段 []string
+			for _, 参 := range n.List[2:] {
+				if len(参.List) >= 3 && 参.List[0].Atom == "labeled" {
+					v, _ := 例值(p, 参.List[len(参.List)-1])
+					段 = append(段, 参.List[1].Atom+": "+v)
+				}
+			}
+			return n.List[1].Atom + "{" + strings.Join(段, ", ") + "}", true
+		}
+	}
+	return 字面值(n)
+}
+
+func 字面值(n *sir.Node) (string, bool) {
+	if n == nil {
+		return "0", false
+	}
+	if n.Str {
+		var b strings.Builder
+		b.WriteByte('"')
+		for _, c := range []byte(n.Atom) {
+			switch c {
+			case '"':
+				b.WriteString(`\"`)
+			case '\\':
+				b.WriteString(`\\`)
+			case '\n':
+				b.WriteString(`\n`)
+			default:
+				if c < 0x20 {
+					b.WriteString(fmt.Sprintf(`\x%02x`, c))
+				} else {
+					b.WriteByte(c)
+				}
+			}
+		}
+		b.WriteByte('"')
+		return b.String(), true
+	}
+	if n.Atom != "" {
+		if 是整数(n.Atom) {
+			return n.Atom, false
+		}
+		return n.Atom, false
+	}
+	if len(n.List) >= 2 && n.List[0].Atom == "list-literal" {
+		var 段 []string
+		for _, e := range n.List[1:] {
+			v, _ := 字面值(e)
+			段 = append(段, v)
+		}
+		return "rt_list_of([]int64{" + strings.Join(段, ", ") + "})", true
+	}
+	if len(n.List) >= 2 && n.List[0].Atom == "nil" {
+		return "rt_new_list()", true
+	}
+	return "0", false
+}
+
+func 记录序(p *程序) []string {
+	出 := make([]string, 0, len(p.记录))
+	for k := range p.记录 {
+		出 = append(出, k)
+	}
+	sortStrings(出)
+	return 出
+}
