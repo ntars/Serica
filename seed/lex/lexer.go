@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"serica/seed/diag"
 )
 
 // 词表（115 条目 / 112 词形 + 汇编结束收束标记）
@@ -389,8 +391,15 @@ type Error struct {
 	Message string
 }
 
+// Code 返回错误码（E1xxx，见 seed/diag 与手册 §5.4）。
+func (e Error) Code() string { return diag.Lookup(e.Message) }
+
 func (e Error) Error() string {
-	return "文件:" + itoa(e.Line) + ":" + itoa(e.Column) + " " + e.Message
+	码 := e.Code()
+	if 码 == "" {
+		码 = "E9xxx"
+	}
+	return "文件:" + itoa(e.Line) + ":" + itoa(e.Column) + " [" + 码 + "] " + e.Message
 }
 
 // Lexer 词法分析器。
