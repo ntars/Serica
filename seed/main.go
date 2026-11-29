@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"serica/seed/check"
 	"serica/seed/lex"
 	"serica/seed/parse"
 )
@@ -114,7 +115,21 @@ func 解析一篇(filename string) (*parse.Article, bool) {
 		return nil, false
 	}
 
-	fmt.Printf("%s: 词法 %d tokens，语法通过\n", filepath.Base(filename), len(tokens))
+	if 诊断 := check.Names(article); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			fmt.Printf("%s:%d:%d [%s] %s\n", filepath.Base(filename), e.Line, e.Column, e.Code(), e.Message)
+		}
+		return article, false
+	}
+
+	if 诊断 := check.Types(article); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			fmt.Printf("%s:%d:%d [%s] %s\n", filepath.Base(filename), e.Line, e.Column, e.Code(), e.Message)
+		}
+		return article, false
+	}
+
+	fmt.Printf("%s: 词法 %d tokens，语法通过，名字通过，类型通过\n", filepath.Base(filename), len(tokens))
 	return article, true
 }
 
@@ -549,6 +564,9 @@ func exprToString(expr parse.Expr) string {
 
 	case *parse.CollectionExpr:
 		return e.Op + "(" + exprToString(e.Target) + ", " + exprListToString(e.Args) + ")"
+
+	case *parse.LabeledArg:
+		return e.Label + "：" + exprToString(e.Value)
 
 	case *parse.ArrayLit:
 		return "数组〈" + e.TypeName + "〉〈" + exprToString(e.Len) + "〉"

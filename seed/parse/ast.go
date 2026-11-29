@@ -448,6 +448,14 @@ type CollectionExpr struct {
 
 func (c *CollectionExpr) ExprKind() string { return "集合操作" }
 
+// 带标签的实参（记录/联合构造：学生【姓名：「张三」、分数：95】）
+type LabeledArg struct {
+	Label string // 字段名或成员名
+	Value Expr   // 值
+}
+
+func (l *LabeledArg) ExprKind() string { return "标签参数" }
+
 // 定长数组定量声明（数组〈整数〉〈3〉）
 type ArrayLit struct {
 	TypeName string // 元素类型（整数、文本、记录名…）
