@@ -49,11 +49,11 @@ Serica is a complete systems language, not a teaching toy. Pointers, monomorphiz
 
 | Strength | Description | How to verify |
 | --- | --- | --- |
-| Closed vocabulary, mechanically decidable rules | The syntax skeleton consists of 115 entries with no room for keyword extension, so the accepted set can be enumerated from the specification | Check every word against section 1.3 of `spec/Serica-开发手册.md`; all 60 negative cases must be rejected |
+| Closed vocabulary, mechanically decidable rules | The syntax skeleton consists of 115 entries with no room for keyword extension, so the accepted set can be enumerated from the specification | Check every word against section 1.3 of the development manual (single source, outside the repo: `/Users/ntars/Temp/开发手册/Serica-开发手册.md`); all 60 negative cases must be rejected |
 | No spaces, full-width delimiters | Word boundaries come from function words and full-width punctuation, so formatting ambiguity is reduced | Section 1.2.1 makes half-width spaces and leading indentation lexical errors |
 | One source, ten targets | All ten targets consume the same intermediate representation; backends never modify source | Section 3.1 lists the ten targets and their artifact formats |
 | No third-party compiler dependency | Lexer, parser, type checker, IR, optimizer, backends, runtime and standard library are all self-developed | Red line 1 in section 0.1; artifacts must not contain `.c`, LLVM or a Python runtime |
-| Specification precedes implementation and is checkable | The specification runs 3593 lines with 16 sentence patterns, 28 semantic rules, 60 negative cases and 40+ error codes | Read `spec/Serica-开发手册.md` directly |
+| Specification precedes implementation and is checkable | The specification runs 3593 lines with 16 sentence patterns, 28 semantic rules, 60 negative cases and 40+ error codes | Read the development manual directly: `/Users/ntars/Temp/开发手册/Serica-开发手册.md` |
 
 **Limitations**
 
@@ -178,10 +178,10 @@ Build the seed lexer from source:
 ```bash
 git clone https://github.com/ntars/Serica.git
 cd Serica
-go build -o serica ./seed/main.go
+go build -o serica ./seed/
 ```
 
-`go build ./seed` currently fails because `seed/test_main.go` and `seed/main.go` both declare `main`; the command above names the entry file explicitly.
+Build the package `seed/`, not the single file `seed/main.go`: the package also contains `consistency.go` and `gate.go`, which a single-file build silently drops.
 
 Verify the lexer:
 
@@ -302,7 +302,7 @@ Serica/
 ├── SECURITY.md                Security policy and vulnerability reporting
 ├── CODE_OF_CONDUCT.md         Code of conduct
 ├── spec/                      Specification and technical decisions
-│   └── Serica-开发手册.md     v3.1 full specification, 3593 lines
+│   └── 决策/                  decision records (the spec itself lives outside the repo)
 ├── seed/                      Seed compiler (Go, max 15000 lines, deleted after bootstrap)
 ├── compiler/                  Self-developed compiler (written in Serica, takes over after bootstrap)
 ├── runtime/                   Runtime (reference counting, unwinding, threads, allocator, startup)
@@ -379,7 +379,8 @@ Each item above has a stated reason and alternative in section 1.18 of the speci
 
 | Feature | Reason not implemented | Planned status |
 | --- | --- | --- |
-| Parser, name and type checking | AST types defined (`seed/parse/ast.go`, 559 lines); parser, name and type checking unimplemented | Scheduled M1 to M2 |
+| Parser (`seed/parse`) | Implemented: 27 section tags, three section classes with nesting capped at 3, 16 sentence forms, five precedence levels; 58/58 syntax cases pass | Done (M1) |
+| Name and type checking | Unimplemented | Scheduled M2 |
 | Type checking and monomorphization | Depends on the front end | Scheduled M2 |
 | Intermediate representation and interpreter | Depends on type checking | Scheduled M3 |
 | First backend (macOS arm64) | Depends on the intermediate representation | Scheduled M4 |

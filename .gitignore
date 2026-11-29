@@ -1,25 +1,32 @@
-# Built binaries and artifacts
+# 编译产物（R-SER-14：不许提交编译产物）
+/serica
+seed/serica
+*.ll
+*.o
+*.a
+*.so
+*.dylib
+
+# 构建目录
 bin/
 build/
 
-# Build artifacts
-*.o *.a *.so *.dylib
+# 临时文件
+.tmp.*
+.temp.*
+*.log
+*.out
+*.err
 
-# Temporary files
-.tmp.* .temp.*
-
-# Editor backup files
+# 编辑器备份
 *~
 
-# macOS junk files
-.DDS
+# macOS 垃圾文件
+.DS_Store
 
-# IDE files
+# IDE
 .vscode/
 .idea/
 
-# Temporary logs/output files
-*.log *.out *.err
-
-# User-specific config files
+# 用户私有配置
 .env.*

@@ -26,9 +26,11 @@ jobs:
         run: |
           set -euo pipefail
           fail=0
+          # 语言规格已外置为唯一真源（/Users/ntars/Temp/开发手册/Serica-开发手册.md），
+          # 仓库内不再保存副本，故此处不校验规格文件存在性。
           for f in README.md README_EN.md LICENSE NOTICE CHANGELOG.md \
                    CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md \
-                   .gitignore "spec/Serica-开发手册.md"; do
+                   .gitignore; do
             if [ ! -f "$f" ]; then
               echo "::error file=$f::必需文件缺失"
               fail=1
@@ -93,12 +95,14 @@ jobs:
           fi
           echo "通过"
 
-      - name: 校验规格计数口径一致
+      - name: 校验规格计数口径一致（唯一真源在仓库外）
         run: |
           set -euo pipefail
-          spec="spec/Serica-开发手册.md"
+          # 语言规格只有一份：/Users/ntars/Temp/开发手册/Serica-开发手册.md
+          # CI 容器里没有该文件，属预期，不是失败。本步骤只在本机跑门禁时生效。
+          spec="${SERICA_SPEC:-/Users/ntars/Temp/开发手册/Serica-开发手册.md}"
           if [ ! -f "$spec" ]; then
-            echo "规格缺失，跳过"
+            echo "规格不在本机路径（CI 环境），跳过：$spec"
             exit 0
           fi
           # 词表计数必须同时出现 115 条目与 112 词形

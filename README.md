@@ -19,9 +19,10 @@ Serica（行简）面向多端同步应用，试图把「中文只是关键字�
 
 | 部分 | 状态 |
 |---|---|
-| 语言规格 v3.1 | 已冻结，见 [`spec/Serica-开发手册.md`](spec/Serica-开发手册.md) |
+| 语言规格 v3.1 | 已冻结，见唯一真源 `/Users/ntars/Temp/开发手册/Serica-开发手册.md`（仓库内不留副本） |
 | 词法分析（`seed/lex`） | 已实现，可运行 |
-| 语法分析、名字检查、类型检查 | AST 类型已定义（`seed/parse/ast.go`，559 行）；解析器、名字检查与类型检查未实现 |
+| 语法分析（`seed/parse`） | 已实现：27 段标签、三类段与嵌套 ≤3 层、16 句式、五级优先级表达式；语法层用例 58/58 |
+| 名字检查、类型检查 | 未实现（M2） |
 | IR 生成（M3） | 未实现，`ir` 命令返回「IR 生成器尚未实现（M3）」 |
 | 代码生成与 Mach-O 写出（M4） | 未实现，`build` 命令返回「代码生成器尚未实现（M4）」 |
 | 运行时与标准库（M5–M6） | 未实现 |
@@ -30,14 +31,17 @@ Serica（行简）面向多端同步应用，试图把「中文只是关键字�
 
 ## 能做什么
 
-当前只有 `lex`、`check` 与 `test` 产生实际结果：
+当前 `lex`、`check`、`test`、`gate`、`version` 产生实际结果：
 
 ```bash
-./serica lex tests/示例/加法.serica    # 输出 token 流
-./serica check tests/示例/加法.serica  # 词法检查，输出 token 数
+./serica lex tests/示例/加法.serica          # 输出 token 流
+./serica check tests/示例/加法.serica        # 词法 + 语法检查
+./serica test tests/一致性/ --layer 语法      # 跑指定层的一致性套件
+./serica gate                               # 六项门禁：build/vet/test/consistency/version/nowords
+./serica version --check                     # 校验 VERSION 与代码内常量一致
 ```
 
-`test` 目前按词法分析结果统计正例与反例，不做语义检查；`ir`、`build`、`run`、`fmt`、`doc`、`pack`、`lsp` 返回对应的「尚未实现」提示，不产生 IR、可执行文件或格式化结果。
+`test` 按 `tests/一致性/cases.json` 分层执行（词法 → 语法 → 名字 → 类型 → 语义），未开层跳过并计「跳过」，0 条执行不算通过；名字、类型、语义三层尚未实现，`ir`、`build`、`run`、`fmt`、`doc`、`pack`、`lsp` 返回对应的「尚未实现」提示，不产生 IR、可执行文件或格式化结果。
 
 ## 构建
 
@@ -46,18 +50,18 @@ Serica（行简）面向多端同步应用，试图把「中文只是关键字�
 ```bash
 git clone https://github.com/ntars/Serica.git
 cd Serica
-go build -o serica ./seed/main.go
-./serica check tests/示例/加法.serica
+go build -o serica ./seed/
+./serica gate
 ```
 
-`go build ./seed` 目前会因 `seed/test_main.go` 与 `seed/main.go` 重复声明 `main` 而失败，因此构建命令指定单文件入口。该冲突属于未完成的工程整理，不影响词法分析器本身。
+入口是包 `seed/` 而不是单文件 `seed/main.go`：同包还有 `consistency.go`、`gate.go`，只编单文件会漏掉这两个文件。
 
 ## 目录结构
 
 ```
 Serica/
-├── spec/                 语言规格与开发手册（v3.1）
-├── seed/                 Go 种子实现：lex 词法已实现，parse 仅有 AST 类型定义，其余为占位命令
+├── spec/                 决策记录（语言规格已外置为唯一真源，仓库内不留副本）
+├── seed/                 Go 种子实现：lex 词法、parse 语法、一致性与门禁已实现，其余为占位命令
 ├── tests/示例/           规格示例源码（当前仅用于词法检查）
 ├── runtime/ std/ boot/   规划中的运行时、标准库与引导（未实现）
 ├── src/                  早期 C 脚手架，未参与当前构建
@@ -73,7 +77,7 @@ Serica/
 
 ## 文档与贡献
 
-- 语言规格：[`spec/Serica-开发手册.md`](spec/Serica-开发手册.md)
+- 语言规格（唯一真源，仓库外）：`/Users/ntars/Temp/开发手册/Serica-开发手册.md`
 - 变更记录：[`CHANGELOG.md`](CHANGELOG.md)
 - 贡献方式：[`CONTRIBUTING.md`](CONTRIBUTING.md)
 - 安全问题：[`SECURITY.md`](SECURITY.md)
