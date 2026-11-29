@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"serica/seed/lex"
+	"serica/seed/parse"
 )
 
 func printUsage() {
@@ -99,7 +100,448 @@ func cmdCheck(args []string) {
 		}
 
 		fmt.Printf("%s: 词法检查通过（%d tokens）\n", filepath.Base(filename), len(tokens))
+
+		// 语法分析
+		p := parse.New(tokens)
+		article, parseErrors := p.Parse()
+
+		if len(parseErrors) > 0 {
+			for _, e := range parseErrors {
+				fmt.Printf("%s\n", e.Error())
+			}
+			os.Exit(1)
+		}
+
+		// 打印 AST
+		printAST(article, 0)
 	}
+}
+
+func printAST(article *parse.Article, indent int) {
+	prefix := strings.Repeat("  ", indent)
+	fmt.Printf("%s文章《%s》\n", prefix, article.Name)
+
+	for _, section := range article.Sections {
+		switch s := section.(type) {
+		case *parse.ImportSection:
+			fmt.Printf("%s  导入段：\n", prefix)
+			for _, imp := range s.Imports {
+				fmt.Printf("%s    %s", prefix, imp.Path)
+				if imp.As != "" {
+					fmt.Printf(" 例：%s", imp.As)
+				}
+				fmt.Println()
+			}
+
+		case *parse.ConstSection:
+			fmt.Printf("%s  常数段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if entry.Value != nil {
+					fmt.Printf(" 记为 %s", exprToString(entry.Value))
+				}
+				fmt.Println()
+			}
+
+		case *parse.TypeSection:
+			fmt.Printf("%s  类型段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if entry.BaseType != "" {
+					fmt.Printf("〈%s〉", entry.BaseType)
+				}
+				if len(entry.Constraints) > 0 {
+					fmt.Printf("（%s）", strings.Join(entry.Constraints, "、"))
+				}
+				fmt.Println()
+			}
+
+		case *parse.RecordSection:
+			fmt.Printf("%s  记录段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if len(entry.Fields) > 0 {
+					fmt.Printf("〈")
+					for i, field := range entry.Fields {
+						if i > 0 {
+							fmt.Printf("、")
+						}
+						fmt.Printf("%s", field.Name)
+						if field.TypeRef != "" {
+							fmt.Printf("〈%s〉", field.TypeRef)
+						}
+					}
+					fmt.Printf("〉")
+				}
+				fmt.Println()
+			}
+
+		case *parse.EnumSection:
+			fmt.Printf("%s  枚举段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if entry.Value != 0 {
+					fmt.Printf(" = %d", entry.Value)
+				}
+				fmt.Println()
+			}
+
+		case *parse.UnionSection:
+			fmt.Printf("%s  联合段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if entry.TypeRef != "" {
+					fmt.Printf("〈%s〉", entry.TypeRef)
+				}
+				fmt.Println()
+			}
+
+		case *parse.InputSection:
+			fmt.Printf("%s  输入段：\n", prefix)
+			for _, param := range s.Params {
+				fmt.Printf("%s    %s", prefix, param.Name)
+				if param.TypeRef != "" {
+					fmt.Printf("〈%s〉", param.TypeRef)
+				}
+				fmt.Println()
+			}
+
+		case *parse.SetSection:
+			fmt.Printf("%s  设定段：\n", prefix)
+			for _, entry := range s.Entries {
+				fmt.Printf("%s    %s", prefix, entry.Name)
+				if entry.TypeRef != "" {
+					fmt.Printf("〈%s〉", entry.TypeRef)
+				}
+				fmt.Println()
+			}
+
+		case *parse.ExportSection:
+			fmt.Printf("%s  导出段：\n", prefix)
+			for _, name := range s.Names {
+				fmt.Printf("%s    %s", prefix, name)
+			}
+
+		case *parse.LockSection:
+			fmt.Printf("%s  锁段：\n", prefix)
+			for _, name := range s.Names {
+				fmt.Printf("%s    %s", prefix, name)
+			}
+
+		case *parse.ThreadSection:
+			fmt.Printf("%s  线程段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.ChannelSection:
+			fmt.Printf("%s  通道段：\n", prefix)
+			if s.TypeRef != "" {
+				fmt.Printf("%s    元素类型〈%s〉\n", prefix, s.TypeRef)
+			}
+
+		case *parse.FunctionSection:
+			fmt.Printf("%s  函数段：\n", prefix)
+			fmt.Printf("%s    %s", prefix, s.Name)
+			if len(s.Params) > 0 {
+				fmt.Printf("（参数为〈")
+				for i, param := range s.Params {
+					if i > 0 {
+						fmt.Printf("、")
+					}
+					fmt.Printf("%s", param.Name)
+					if param.TypeRef != "" {
+						fmt.Printf("〈%s〉", param.TypeRef)
+					}
+				}
+				fmt.Printf("〉")
+			}
+			if s.ResultType != "" {
+				fmt.Printf(" 结果为%s", s.ResultType)
+			}
+			fmt.Println()
+
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.GenericSection:
+			fmt.Printf("%s  通用段：\n", prefix)
+			fmt.Printf("%s    %s", prefix, s.Name)
+			if len(s.TypeParams) > 0 {
+				fmt.Printf("〈%s〉", strings.Join(s.TypeParams, "、"))
+			}
+			if len(s.Params) > 0 {
+				fmt.Printf("（参数为〈")
+				for i, param := range s.Params {
+					if i > 0 {
+						fmt.Printf("、")
+					}
+					fmt.Printf("%s", param.Name)
+					if param.TypeRef != "" {
+						fmt.Printf("〈%s〉", param.TypeRef)
+					}
+				}
+				fmt.Printf("〉")
+			}
+			if s.ResultType != "" {
+				fmt.Printf(" 结果为%s", s.ResultType)
+			}
+			fmt.Println()
+
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.RuleSection:
+			fmt.Printf("%s  规则段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.LoopSection:
+			fmt.Printf("%s  循环段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.MatchSection:
+			fmt.Printf("%s  匹配段：\n", prefix)
+			if s.Subject != nil {
+				fmt.Printf("%s    匹配 %s\n", prefix, exprToString(s.Subject))
+			}
+			for _, case_ := range s.Cases {
+				fmt.Printf("%s    情形：\n", prefix)
+				for _, stmt := range case_.Body {
+					printStatement(stmt, indent+3)
+				}
+			}
+			if s.Fallback != nil {
+				fmt.Printf("%s    其他：\n", prefix)
+				for _, stmt := range s.Fallback.Body {
+					printStatement(stmt, indent+3)
+				}
+			}
+
+		case *parse.CaseSection:
+			fmt.Printf("%s  情形段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.OtherSection:
+			fmt.Printf("%s  其他段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.TrySection:
+			fmt.Printf("%s  尝试段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.ErrorSection:
+			fmt.Printf("%s  出错段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.FinallySection:
+			fmt.Printf("%s  收尾段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.ParallelSection:
+			fmt.Printf("%s  并行段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.SystemSection:
+			fmt.Printf("%s  系统段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.AssemblySection:
+			fmt.Printf("%s  汇编段：\n", prefix)
+			if s.Code != "" {
+				fmt.Printf("%s    %s\n", prefix, s.Code)
+			}
+
+		case *parse.ExampleSection:
+			fmt.Printf("%s  例段：\n", prefix)
+			for _, stmt := range s.Body {
+				printStatement(stmt, indent+2)
+			}
+
+		case *parse.OutputSection:
+			fmt.Printf("%s  输出段：\n", prefix)
+			for _, expr := range s.Values {
+				fmt.Printf("%s    %s\n", prefix, exprToString(expr))
+			}
+
+		default:
+			fmt.Printf("%s  [未知段类型]\n", prefix)
+		}
+	}
+}
+
+func printStatement(stmt parse.Statement, indent int) {
+	prefix := strings.Repeat("  ", indent)
+
+	switch s := stmt.(type) {
+	case *parse.AssignStmt:
+		fmt.Printf("%s%s 记为 %s\n", prefix, s.Target, exprToString(s.Value))
+
+	case *parse.IfStmt:
+		fmt.Printf("%s如果 %s\n", prefix, exprToString(s.Condition))
+		for _, stmt := range s.ThenBody {
+			printStatement(stmt, indent+1)
+		}
+		if len(s.ElseBody) > 0 {
+			fmt.Printf("%s否则：\n", prefix)
+			for _, stmt := range s.ElseBody {
+				printStatement(stmt, indent+1)
+			}
+		}
+
+	case *parse.LoopStmt:
+		fmt.Printf("%s循环：\n", prefix)
+		for _, stmt := range s.Body {
+			printStatement(stmt, indent+1)
+		}
+
+	case *parse.BreakStmt:
+		if s.Kind == "停止" {
+			fmt.Printf("%s停止循环\n", prefix)
+		} else {
+			fmt.Printf("%s跳过本次\n", prefix)
+		}
+
+	case *parse.ReturnStmt:
+		if s.Value != nil {
+			fmt.Printf("%s返回 %s\n", prefix, exprToString(s.Value))
+		} else {
+			fmt.Printf("%s返回\n", prefix)
+		}
+
+	case *parse.ThrowStmt:
+		fmt.Printf("%s抛出 %s\n", prefix, exprToString(s.Value))
+
+	case *parse.LockStmt:
+		fmt.Printf("%s加锁 %s\n", prefix, s.Name)
+
+	case *parse.UnlockStmt:
+		fmt.Printf("%s解锁 %s\n", prefix, s.Name)
+
+	case *parse.AtomicStmt:
+		if s.Op == "加" {
+			fmt.Printf("%s原子加 %s 换为 %s\n", prefix, s.Name, exprToString(s.Val))
+		} else {
+			fmt.Printf("%s原子换 %s 为 %s\n", prefix, s.Name, exprToString(s.Val))
+		}
+
+	case *parse.ChannelStmt:
+		if s.Op == "发送" {
+			fmt.Printf("%s发送 %s 到 %s\n", prefix, exprToString(s.Value), s.Ch)
+		} else {
+			fmt.Printf("%s接收 %s 从 %s\n", prefix, exprToString(s.Value), s.Ch)
+		}
+
+	case *parse.CallStmt:
+		fmt.Printf("%s调用 %s(%s)\n", prefix, s.Name, exprListToString(s.Args))
+
+	case *parse.PrintStmt:
+		fmt.Printf("%s输出 %s\n", prefix, exprListToString(s.Values))
+
+	case *parse.SystemStmt:
+		fmt.Printf("%s系统调用 %s(%s)\n", prefix, s.Op, exprListToString(s.Args))
+
+	default:
+		fmt.Printf("%s[未知语句类型]\n", prefix)
+	}
+}
+
+func exprToString(expr parse.Expr) string {
+	if expr == nil {
+		return "(空)"
+	}
+
+	switch e := expr.(type) {
+	case *parse.NumberLit:
+		return e.Value
+
+	case *parse.TextLit:
+		return "「" + e.Value + "」"
+
+	case *parse.CharLit:
+		return "'" + string(e.Value) + "'"
+
+	case *parse.BoolLit:
+		if e.Value {
+			return "真"
+		}
+		return "假"
+
+	case *parse.IdentRef:
+		return e.Name
+
+	case *parse.IndexExpr:
+		return exprToString(e.Target) + "【" + exprToString(e.Index) + "】"
+
+	case *parse.CallExpr:
+		return e.Name + "(" + exprListToString(e.Args) + ")"
+
+	case *parse.BinaryExpr:
+		return exprToString(e.Left) + e.Op + exprToString(e.Right)
+
+	case *parse.UnaryExpr:
+		return e.Op + exprToString(e.Operand)
+
+	case *parse.ParenExpr:
+		return "（" + exprToString(e.Inner) + "）"
+
+	case *parse.CastExpr:
+		return e.TypeName + "转换(" + exprToString(e.Value) + ")"
+
+	case *parse.AddressExpr:
+		return "地址(" + exprToString(e.Value) + ")"
+
+	case *parse.DerefExpr:
+		return "取值(" + exprToString(e.Value) + ")"
+
+	case *parse.FieldExpr:
+		return exprToString(e.Target) + "的" + e.Field
+
+	case *parse.EnumMemberExpr:
+		return e.EnumName + "." + e.Member
+
+	case *parse.CollectionExpr:
+		return e.Op + "(" + exprToString(e.Target) + ", " + exprListToString(e.Args) + ")"
+
+	case *parse.AllocExpr:
+		if e.Size != nil {
+			return "申请内存(" + e.TypeName + ", " + exprToString(e.Size) + ")"
+		}
+		return "申请内存(" + e.TypeName + ")"
+
+	case *parse.NullLit:
+		return e.TypeName
+
+	default:
+		return "[未知表达式]"
+	}
+}
+
+func exprListToString(exprs []parse.Expr) string {
+	parts := make([]string, len(exprs))
+	for i, expr := range exprs {
+		parts[i] = exprToString(expr)
+	}
+	return strings.Join(parts, "、")
 }
 
 func cmdIR(args []string) {
@@ -125,55 +567,6 @@ func cmdFmt(args []string) {
 func cmdDoc(args []string) {
 	fmt.Println("文档生成器尚未实现（M5）")
 	os.Exit(1)
-}
-
-func cmdTest(args []string) {
-	if len(args) < 1 {
-		fmt.Fprintf(os.Stderr, "错误：需要指定测试目录\n")
-		os.Exit(1)
-	}
-
-	dir := args[0]
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误：无法读取目录 %s: %v\n", dir, err)
-		os.Exit(1)
-	}
-
-	passed := 0
-	failed := 0
-
-	for _, f := range files {
-		if !strings.HasSuffix(f.Name(), ".serica") {
-			continue
-		}
-
-		filename := filepath.Join(dir, f.Name())
-		source, err := os.ReadFile(filename)
-		if err != nil {
-			fmt.Printf("跳过 %s: 无法读取\n", f.Name())
-			continue
-		}
-
-		l := lex.New(string(source))
-		tokens, errors := l.Tokenize()
-
-		if len(errors) > 0 {
-			// 反例期望编译失败，所以有错误是"通过"
-			failed++
-			fmt.Printf("反例 %s: 预期错误（%d 个）\n", f.Name(), len(errors))
-		} else {
-			passed++
-			fmt.Printf("正例 %s: 通过（%d tokens）\n", f.Name(), len(tokens))
-		}
-
-		_ = tokens // 后续阶段使用
-	}
-
-	fmt.Printf("\n通过 %d / %d\n", passed, passed+failed)
-	if failed > 0 {
-		os.Exit(1)
-	}
 }
 
 func cmdPack(args []string) {
@@ -211,11 +604,15 @@ func main() {
 	case "doc":
 		cmdDoc(args)
 	case "test":
-		cmdTest(args)
+		os.Exit(cmdTest(args))
 	case "pack":
 		cmdPack(args)
 	case "lsp":
 		cmdLSP()
+	case "gate":
+		os.Exit(runGate(args))
+	case "version":
+		os.Exit(cmdVersion(args))
 	default:
 		fmt.Fprintf(os.Stderr, "未知命令：%s\n", command)
 		printUsage()

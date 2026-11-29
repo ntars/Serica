@@ -104,10 +104,10 @@
 - `例：` 段作为编译期断言。
 - 三行诊断格式与错误代号分层方案。
 
-[v3.1]: ./spec/Serica-开发手册.md
-[v3.0]: ./spec/Serica-开发手册.md
-[v2.0]: ./spec/Serica-开发手册.md
-[v1.0]: ./spec/Serica-开发手册.md
+[v3.1]: /Users/ntars/Temp/开发手册/Serica-开发手册.md
+[v3.0]: /Users/ntars/Temp/开发手册/Serica-开发手册.md
+[v2.0]: /Users/ntars/Temp/开发手册/Serica-开发手册.md
+[v1.0]: /Users/ntars/Temp/开发手册/Serica-开发手册.md
 
 <!--
 说明：本仓库在文档重建后从单一提交起始，历史版本不保留独立 Git tag，
