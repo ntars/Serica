@@ -15,11 +15,27 @@ type 降级 struct {
 	已用 map[string]bool
 	类型 map[string]string
 	变量 map[string]string // 局部/参数名 → 类型引用（let 推断用）
+	// 签名表：函数/通用 的结果类型与参数类型（推断调用结果用）
+	函数结果 map[string]string
+	函数参数 map[string][]string
+	通用结果 map[string]string
+	通用参数 map[string][]string
+	通用类型 map[string][]string // 通用的类型参数名
+	记录字段 map[string]map[string]string
+	联合成员 map[string]map[string]string
+	别名表   map[string]string
+	输入表   map[string]string // 规则输入名 → 类型
+	输入序   []string
 }
 
 // Lower 是入口：Article → module 节点。
 func Lower(art *parse.Article) *sir.Node {
-	d := &降级{名表: map[string]string{}, 已用: map[string]bool{}, 类型: map[string]string{}, 变量: map[string]string{}}
+	d := &降级{名表: map[string]string{}, 已用: map[string]bool{}, 类型: map[string]string{}, 变量: map[string]string{},
+		函数结果: map[string]string{}, 函数参数: map[string][]string{},
+		通用结果: map[string]string{}, 通用参数: map[string][]string{}, 通用类型: map[string][]string{},
+		记录字段: map[string]map[string]string{}, 联合成员: map[string]map[string]string{},
+		别名表: map[string]string{}, 输入表: map[string]string{}}
+	d.收集签名(art)
 	模块 := []*sir.Node{
 		sir.A("module"), sir.A("serica-v1"),
 		sir.L(sir.A("version"), sir.A("0.1.0")),
@@ -68,11 +84,13 @@ func Lower(art *parse.Article) *sir.Node {
 			模块 = append(模块, d.通用(v))
 		case *parse.FunctionSection:
 			模块 = append(模块, d.函数(v))
+		case *parse.SetSection:
+			模块 = append(模块, d.全局(v)...)
 		case *parse.RuleSection:
 			模块 = append(模块, d.规则(v, art))
 		case *parse.ExampleSection:
 			模块 = append(模块, sir.L(sir.A("example"),
-				sir.L(append([]*sir.Node{sir.A("body")}, d.语句组(v.Body)...)...)))
+				sir.L(append([]*sir.Node{sir.A("body")}, d.例体(v.Body)...)...)))
 		case *parse.SystemSection:
 			模块 = append(模块, sir.L(sir.A("asm"),
 				sir.L(append([]*sir.Node{sir.A("body")}, d.语句组(v.Body)...)...)))
@@ -223,16 +241,16 @@ func (d *降级) 通用(v *parse.GenericSection) *sir.Node {
 }
 
 // 规则 把规则段 + 设定段 + 输入段 + 输出段合成一个函数。
+// 只有「输入」是参数；「设定」是规则内部的局部变量（手册 §1.2 设定段）。
 func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 	var 参数 []parse.FuncParam
 	结果 := "空"
 	输出名 := ""
+	var 设定 []parse.SetEntry
 	for _, s := range art.Sections {
 		switch t := s.(type) {
 		case *parse.SetSection:
-			for _, e := range t.Entries {
-				参数 = append(参数, parse.FuncParam{Name: e.Name, TypeRef: e.TypeRef})
-			}
+			设定 = append(设定, t.Entries...)
 		case *parse.InputSection:
 			for _, p := range t.Params {
 				参数 = append(参数, parse.FuncParam{Name: p.Name, TypeRef: p.TypeRef})
@@ -243,20 +261,14 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 			}
 			if id, ok := t.Values[0].(*parse.IdentRef); ok {
 				输出名 = id.Name
-				for _, 设定 := range art.Sections {
-					if ss, ok := 设定.(*parse.SetSection); ok {
-						for _, e := range ss.Entries {
-							if e.Name == id.Name && e.TypeRef != "" {
-								结果 = e.TypeRef
-							}
-						}
+				for _, e := range 设定 {
+					if e.Name == id.Name && e.TypeRef != "" {
+						结果 = e.TypeRef
 					}
-					if in, ok := 设定.(*parse.InputSection); ok {
-						for _, p := range in.Params {
-							if p.Name == id.Name && p.TypeRef != "" {
-								结果 = p.TypeRef
-							}
-						}
+				}
+				for _, p := range 参数 {
+					if p.Name == id.Name && p.TypeRef != "" {
+						结果 = p.TypeRef
 					}
 				}
 			}
@@ -265,19 +277,95 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 	for _, p := range 参数 {
 		d.变量[p.Name] = p.TypeRef
 	}
+	已定义 := 作用域{}
+	for _, p := range 参数 {
+		已定义[p.Name] = true
+	}
 	if 结果 == "空" && 输出名 != "" {
-		for _, st := range v.Body {
-			if as, ok := st.(*parse.AssignStmt); ok && as.Target == 输出名 {
-				结果 = d.推断类型(as.Value)
-			}
+		if t := d.找赋值类型(v.Body, 输出名); t != "" {
+			结果 = t
 		}
+	}
+	体 := []*sir.Node{sir.A("body")}
+	for _, e := range 设定 {
+		类型 := e.TypeRef
+		if 类型 == "" {
+			类型 = "整数"
+		}
+		d.变量[e.Name] = 类型
+		已定义[e.Name] = true
+	}
+	体 = append(体, d.语句组在(v.Body, 已定义)...)
+	if 输出名 != "" && 结果 != "空" {
+		体 = append(体, sir.L(sir.A("return"), sir.A(d.名(输出名))))
 	}
 	return sir.L(
 		sir.A("func"), sir.A("rule"),
 		d.参数(参数),
 		sir.L(sir.A("result"), d.类型名(结果)),
-		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组(v.Body)...)...),
+		sir.L(体...),
 	)
+}
+
+// 全局 把设定段的每个名字升成模块级全局变量（手册 §1.2：设定是篇级可变状态）。
+func (d *降级) 全局(v *parse.SetSection) []*sir.Node {
+	var 出 []*sir.Node
+	for _, e := range v.Entries {
+		if e.Name == "" {
+			continue
+		}
+		类型 := e.TypeRef
+		if 类型 == "" {
+			类型 = "整数"
+		}
+		d.变量[e.Name] = 类型
+		出 = append(出, sir.L(sir.A("global"), sir.A(d.名(e.Name)), d.类型名(类型)))
+	}
+	return 出
+}
+
+// 找赋值类型 在任意深度找「名字记为 …」并给出值的类型。
+func (d *降级) 找赋值类型(body []parse.Statement, 名 string) string {
+	for _, st := range body {
+		switch v := st.(type) {
+		case *parse.AssignStmt:
+			if v.Target == 名 && v.Index == nil {
+				return d.推断类型(v.Value)
+			}
+		case *parse.IfStmt:
+			if t := d.找赋值类型(v.ThenBody, 名); t != "" {
+				return t
+			}
+			if t := d.找赋值类型(v.ElseBody, 名); t != "" {
+				return t
+			}
+		case *parse.LoopStmt:
+			if t := d.找赋值类型(v.Body, 名); t != "" {
+				return t
+			}
+		case *parse.SectionStmt:
+			switch 内 := v.Section.(type) {
+			case *parse.LoopSection:
+				if t := d.找赋值类型(内.Body, 名); t != "" {
+					return t
+				}
+			case *parse.TrySection:
+				if t := d.找赋值类型(内.Body, 名); t != "" {
+					return t
+				}
+				if 内.Catch != nil {
+					if t := d.找赋值类型(内.Catch.Body, 名); t != "" {
+						return t
+					}
+				}
+			case *parse.ParallelSection:
+				if t := d.找赋值类型(内.Body, 名); t != "" {
+					return t
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // 作用域 记录当前可见的局部变量，用来决定 let 还是 set。
@@ -490,12 +578,195 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 
 // 推断类型 在没写类型标注时给出 `.sir` 里需要的类型名（查得到变量就用它的声明类型）。
 func (d *降级) 推断类型(x parse.Expr) string {
-	if id, ok := x.(*parse.IdentRef); ok {
-		if t, ok := d.变量[id.Name]; ok && t != "" {
+	switch v := x.(type) {
+	case *parse.IdentRef:
+		if t, ok := d.变量[v.Name]; ok && t != "" {
 			return t
 		}
+	case *parse.CallExpr:
+		if t := d.调用结果(v); t != "" {
+			return t
+		}
+	case *parse.FieldExpr:
+		基 := 基名(d.推断类型(v.Target))
+		if 字段, ok := d.记录字段[基]; ok {
+			if t, ok := 字段[v.Field]; ok {
+				return t
+			}
+		}
+		if 成员, ok := d.联合成员[基]; ok {
+			if t, ok := 成员[v.Field]; ok {
+				return t
+			}
+		}
+	case *parse.IndexExpr:
+		t := d.推断类型(v.Target)
+		if strings.HasPrefix(t, "列表〈") && strings.HasSuffix(t, "〉") {
+			return strings.TrimSuffix(strings.TrimPrefix(t, "列表〈"), "〉")
+		}
+		if strings.HasPrefix(t, "数组〈") {
+			if k := strings.LastIndex(t, "〉"); k > 0 {
+				return strings.TrimSuffix(strings.TrimPrefix(t[:k], "数组〈"), "〉")
+			}
+		}
 	}
-	return 推断字面类型(x, d.变量)
+	返回 := 推断字面类型(x, d.变量)
+	if 返回 == "整数" {
+		if _, ok := x.(*parse.IdentRef); !ok {
+			if t := 字面无类型(x); t != "" {
+				return t
+			}
+		}
+	}
+	return 返回
+}
+
+// 字面无类型 对无法按字面定型的表达式返回空串（避免一律当整数）。
+func 字面无类型(x parse.Expr) string {
+	switch x.(type) {
+	case *parse.NumberLit, *parse.TextLit, *parse.CharLit, *parse.BoolLit,
+		*parse.BinaryExpr, *parse.UnaryExpr, *parse.ParenExpr,
+		*parse.ArrayLit, *parse.AllocExpr:
+		return ""
+	}
+	return ""
+}
+
+// 收集签名 在正式降级前登记函数/通用/记录/联合/别名的类型信息。
+func (d *降级) 收集签名(art *parse.Article) {
+	for _, s := range art.Sections {
+		switch v := s.(type) {
+		case *parse.RecordSection:
+			for _, e := range v.Entries {
+				字段 := map[string]string{}
+				for _, f := range e.Fields {
+					字段[f.Name] = f.TypeRef
+				}
+				d.记录字段[e.Name] = 字段
+			}
+		case *parse.UnionSection:
+			if len(v.Entries) == 0 {
+				continue
+			}
+			成员 := map[string]string{}
+			for _, m := range v.Entries {
+				成员[m.Name] = m.TypeRef
+			}
+			d.联合成员[v.Entries[0].Name] = 成员
+		case *parse.TypeSection:
+			for _, e := range v.Entries {
+				d.别名表[e.Name] = e.BaseType
+			}
+		case *parse.FunctionSection:
+			d.函数结果[v.Name] = v.ResultType
+			var 参 []string
+			for _, p := range v.Params {
+				参 = append(参, p.TypeRef)
+			}
+			d.函数参数[v.Name] = 参
+		case *parse.GenericSection:
+			d.通用结果[v.Name] = v.ResultType
+			var 参 []string
+			for _, p := range v.Params {
+				参 = append(参, p.TypeRef)
+			}
+			d.通用参数[v.Name] = 参
+			d.通用类型[v.Name] = append([]string{}, v.TypeParams...)
+		case *parse.InputSection:
+			for _, p := range v.Params {
+				d.输入表[p.Name] = p.TypeRef
+				d.输入序 = append(d.输入序, p.Name)
+			}
+		}
+	}
+}
+
+// 例体 只保留输入变量的实参赋值；例段里的期望结果由测试比较，不进 IR。
+func (d *降级) 例体(body []parse.Statement) []*sir.Node {
+	var 出 []*sir.Node
+	for _, st := range body {
+		as, ok := st.(*parse.AssignStmt)
+		if !ok || as.Index != nil {
+			continue
+		}
+		if _, 是输入 := d.输入表[as.Target]; !是输入 {
+			continue
+		}
+		出 = append(出, sir.L(sir.A("let"), sir.A(d.名(as.Target)),
+			d.类型名(d.输入表[as.Target]), d.表达式(as.Value)))
+	}
+	return 出
+}
+
+// 调用结果 按签名表给出调用表达式的结果类型（空串表示查不到）。
+func (d *降级) 调用结果(v *parse.CallExpr) string {
+	基 := 基名(v.Name)
+	if _, ok := d.记录字段[基]; ok {
+		return 基
+	}
+	if r, ok := d.函数结果[基]; ok {
+		return r
+	}
+	if r, ok := d.通用结果[基]; ok {
+		// 类型参数按实参位置替换（简单单态化：取第一个能对上的实参类型）
+		映射 := map[string]string{}
+		声明 := d.通用参数[基]
+		for i, tp := range d.通用类型[基] {
+			for k := i; k < len(声明) && k < len(v.Args); k++ {
+				if 基名(声明[k]) == tp {
+					映射[tp] = d.推断类型(解标签(v.Args[k]))
+					break
+				}
+			}
+			if _, ok := 映射[tp]; !ok {
+				for k := 0; k < len(v.Args); k++ {
+					if t := d.推断类型(解标签(v.Args[k])); t != "" {
+						映射[tp] = t
+						break
+					}
+				}
+			}
+		}
+		if t, ok := 映射[基名(r)]; ok {
+			return t
+		}
+		return r
+	}
+	switch 基 {
+	case "截取":
+		return "文本"
+	case "字数", "项数":
+		return "整数"
+	case "连接":
+		return "文本"
+	case "追加", "删除", "插入":
+		return "空"
+	case "列表":
+		if len(v.Args) > 0 {
+			return "列表〈" + d.推断类型(解标签(v.Args[0])) + "〉"
+		}
+		return "列表〈整数〉"
+	case "数组":
+		return "数组〈整数〉"
+	case "可选":
+		if len(v.Args) > 0 {
+			if la, ok := v.Args[0].(*parse.LabeledArg); ok {
+				return "可选〈" + d.推断类型(la.Value) + "〉"
+			}
+			return "可选〈" + d.推断类型(v.Args[0]) + "〉"
+		}
+		return "可选〈整数〉"
+	case "成败":
+		return "成败〈整数〉"
+	}
+	return ""
+}
+
+func 解标签(x parse.Expr) parse.Expr {
+	if la, ok := x.(*parse.LabeledArg); ok {
+		return la.Value
+	}
+	return x
 }
 
 // 推断字面类型 只按字面形态给类型。

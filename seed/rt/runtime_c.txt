@@ -1,0 +1,162 @@
+/* Serica 最小运行时（M4 范围）
+ *
+ * 文本：UTF-8 字节串 + 字符数（按 Unicode 码点计），操作以「第 1 个字符」为起点。
+ * 列表：一维整数/指针槽位数组，索引从 1 起（与语言层一致）。
+ * 内存：直接 malloc；GC 留到 M6（@serica_gc_alloc 是占位）。
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    long len; /* 字符数（码点） */
+    char *p;  /* UTF-8 字节，末尾补 0 */
+} SText;
+
+typedef struct {
+    long len;
+    long cap;
+    long *d;
+} SList;
+
+static long rune_len(const char *s) {
+    long n = 0;
+    for (const unsigned char *q = (const unsigned char *)s; *q; q++) {
+        if ((*q & 0xC0) != 0x80) n++;
+    }
+    return n;
+}
+
+/* 返回第 i 个字符（0 起）的字节偏移；越界返回 -1 */
+static long rune_off(const char *s, long i) {
+    long n = 0;
+    for (long b = 0;; b++) {
+        if (!s[b]) return i == n ? b : -1;
+        if (((unsigned char)s[b] & 0xC0) != 0x80) {
+            if (n == i) return b;
+            n++;
+        }
+    }
+}
+
+SText *serica_text_from(const char *s) {
+    SText *t = (SText *)malloc(sizeof(SText));
+    size_t n = strlen(s);
+    t->p = (char *)malloc(n + 1);
+    memcpy(t->p, s, n + 1);
+    t->len = rune_len(s);
+    return t;
+}
+
+long serica_text_len(SText *t) { return t ? t->len : 0; }
+
+SText *serica_text_concat(SText *a, SText *b) {
+    if (!a) return b;
+    if (!b) return a;
+    size_t la = strlen(a->p), lb = strlen(b->p);
+    SText *t = (SText *)malloc(sizeof(SText));
+    t->p = (char *)malloc(la + lb + 1);
+    memcpy(t->p, a->p, la);
+    memcpy(t->p + la, b->p, lb + 1);
+    t->len = a->len + b->len;
+    return t;
+}
+
+/* 截取：start/end 均从 1 起，end 开区间 */
+SText *serica_text_slice(SText *t, long start, long end) {
+    if (!t) return serica_text_from("");
+    if (start < 1) start = 1;
+    if (end > t->len + 1) end = t->len + 1;
+    if (end <= start) return serica_text_from("");
+    long b0 = rune_off(t->p, start - 1);
+    long b1 = rune_off(t->p, end - 1);
+    if (b0 < 0) b0 = (long)strlen(t->p);
+    if (b1 < 0) b1 = (long)strlen(t->p);
+    long n = b1 - b0;
+    SText *r = (SText *)malloc(sizeof(SText));
+    r->p = (char *)malloc(n + 1);
+    memcpy(r->p, t->p + b0, n);
+    r->p[n] = 0;
+    r->len = end - start;
+    return r;
+}
+
+long serica_text_eq(SText *a, SText *b) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    if (a->len != b->len) return 0;
+    return strcmp(a->p, b->p) == 0;
+}
+
+void serica_text_print(SText *t) {
+    if (!t) return;
+    fwrite(t->p, 1, strlen(t->p), stdout);
+}
+
+SList *serica_list_new(long cap) {
+    if (cap < 4) cap = 4;
+    SList *l = (SList *)malloc(sizeof(SList));
+    l->len = 0;
+    l->cap = cap;
+    l->d = (long *)calloc((size_t)cap, sizeof(long));
+    return l;
+}
+
+static void list_grow(SList *l, long need) {
+    if (need <= l->cap) return;
+    while (l->cap < need) l->cap *= 2;
+    l->d = (long *)realloc(l->d, (size_t)l->cap * sizeof(long));
+}
+
+void serica_list_append(SList *l, long v) {
+    if (!l) return;
+    list_grow(l, l->len + 1);
+    l->d[l->len++] = v;
+}
+
+void serica_list_insert(SList *l, long idx, long v) {
+    if (!l) return;
+    if (idx < 1) idx = 1;
+    if (idx > l->len + 1) idx = l->len + 1;
+    list_grow(l, l->len + 1);
+    for (long i = l->len; i >= idx; i--) l->d[i] = l->d[i - 1];
+    l->d[idx - 1] = v;
+    l->len++;
+}
+
+void serica_list_remove(SList *l, long idx) {
+    if (!l || idx < 1 || idx > l->len) return;
+    for (long i = idx; i < l->len; i++) l->d[i - 1] = l->d[i];
+    l->len--;
+}
+
+long serica_list_len(SList *l) { return l ? l->len : 0; }
+
+long serica_list_get(SList *l, long idx) {
+    if (!l || idx < 1 || idx > l->len) return 0;
+    return l->d[idx - 1];
+}
+
+void serica_list_set(SList *l, long idx, long v) {
+    if (!l || idx < 1 || idx > l->len) return;
+    l->d[idx - 1] = v;
+}
+
+void *serica_gc_alloc(long n) { return calloc(1, (size_t)(n > 0 ? n : 1)); }
+
+void serica_gc_free(void *p) { free(p); }
+
+void serica_panic(SText *t) {
+    if (t) {
+        fputs("运行时错误：", stderr);
+        fwrite(t->p, 1, strlen(t->p), stderr);
+        fputc('\n', stderr);
+    }
+    exit(2);
+}
+
+int serica_print_lit(const char *s) {
+    if (s) fputs(s, stdout);
+    fputc('\n', stdout);
+    return 0;
+}

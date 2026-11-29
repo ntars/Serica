@@ -34,6 +34,7 @@ func Validate(n *Node) []Error {
 	var 错误 []Error
 	var 版本, 档案 bool
 	类型名 := map[string]bool{}
+	全局名 := map[string]bool{}
 	for _, 子 := range n.List[2:] {
 		switch 子.Head() {
 		case "version":
@@ -68,7 +69,7 @@ func Validate(n *Node) []Error {
 	已见 := map[string]bool{}
 	for _, 子 := range n.List[2:] {
 		switch 子.Head() {
-		case "type", "func", "generic", "const":
+		case "type", "func", "generic", "const", "global":
 			if nm := 子.At(1); nm != nil {
 				if 已见[nm.Atom] {
 					错误 = append(错误, Error{Line: 位置行(nm), Message: fmt.Sprintf("顶层名字重复：「%s」", nm.Atom)})
@@ -82,13 +83,22 @@ func Validate(n *Node) []Error {
 		case "type":
 			错误 = append(错误, 校验类型(子, 类型名)...)
 		case "func", "generic":
-			错误 = append(错误, 校验函数(子, 类型名, 函数名)...)
+			错误 = append(错误, 校验函数(子, 类型名, 函数名, 全局名)...)
 		case "const":
 			错误 = append(错误, 校验常量(子)...)
+		case "global":
+			if len(子.List) < 3 {
+				错误 = append(错误, Error{Line: 位置行(子), Message: "global 子句缺名字或类型"})
+				continue
+			}
+			if !类型已知(子.At(2), 类型名) {
+				错误 = append(错误, Error{Line: 位置行(子), Message: fmt.Sprintf("类型引用缺失：「%s」未定义", 类型文本(子.At(2)))})
+			}
+			全局名[子.At(1).Atom] = true
 		case "version", "profile", "name":
 		case "example":
 			if 体 := 子.At(1); 体 != nil && 体.Head() == "body" {
-				错误 = append(错误, 校验体(体, map[string]bool{}, 类型名)...)
+				错误 = append(错误, 校验体(体, 拷贝布尔(全局名), 类型名)...)
 			}
 		default:
 			错误 = append(错误, Error{Line: 位置行(子), Message: fmt.Sprintf("未知顶层子句「%s」（§2.3 只允许 type/const/func/generic）", 子.Head())})
@@ -150,7 +160,15 @@ func 校验常量(n *Node) []Error {
 	return nil
 }
 
-func 校验函数(n *Node, 类型名 map[string]bool, 函数名 map[string]bool) []Error {
+func 拷贝布尔(m map[string]bool) map[string]bool {
+	出 := make(map[string]bool, len(m))
+	for k := range m {
+		出[k] = true
+	}
+	return 出
+}
+
+func 校验函数(n *Node, 类型名 map[string]bool, 函数名 map[string]bool, 全局 map[string]bool) []Error {
 	var 错误 []Error
 	名 := ""
 	if n.At(1) != nil {
@@ -198,6 +216,9 @@ func 校验函数(n *Node, 类型名 map[string]bool, 函数名 map[string]bool)
 	// 变量在定义前使用 → 拒绝；函数名先入作用域（允许递归）
 	已定义 := map[string]bool{}
 	for k := range 函数名 {
+		已定义[k] = true
+	}
+	for k := range 全局 {
 		已定义[k] = true
 	}
 	if 参数 != nil {
