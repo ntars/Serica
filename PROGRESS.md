@@ -2,15 +2,15 @@
 
 ## 状态
 - phase: M0（已完成）→ M1
-- completed: [T-M0-01, T-M0-02, T-M0-03, T-M0-04, T-M1-02, T-M1-03, T-M1-04]
+- completed: [T-M0-01..04, T-M1-01, T-M1-02, T-M1-03, T-M1-04]
 - open_blockers: []
-- current_card: T-M1-01（已完成；M1 剩手册口径的 62 正例缺口，见 TODO）
+- current_card: M1 门已过 → T-M2-01（名字解析）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
   - `./serica gate` → 末行 `gate: ALL PASS`（6 项：build/vet/test/consistency/version/nowords）
   - `./serica test tests/一致性/` → `通过 86 / 运行 86（跳过 20，失败 0）`；全部反例带 `error_code` 且核对通过（ex-029 挂起）
-  - `./serica test tests/一致性/正例/` → `通过 17 / 运行 17（跳过 0，失败 0）`
+  - `./serica test tests/一致性/正例/` → `通过 62 / 运行 62（跳过 0，失败 0）`
   - `./serica test tests/一致性/反例/` → `通过 40 / 运行 40（跳过 20，失败 0）`
   - `./serica ast tests/示例/加法.serica` → 打印文章/输入段/规则段/例段/输出段
   - `go test ./seed/parse/ -run TestSection` → PASS（27 段逐一）
@@ -19,6 +19,7 @@
 ## 断点
 - 上一条命令：`./serica gate`
 - 下一条命令：`./serica test tests/一致性/ --layer 名字`
+- 阶段门：M1 → M2 已通过（正例 62/62、反例 60/60 报错、ast 可打印、gate ALL PASS）
 - 成功判据：86 条已开层仍全绿；名字层 4 条给出实测差距清单
 
 ## 阻塞

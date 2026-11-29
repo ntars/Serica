@@ -1018,6 +1018,15 @@ func (p *Parser) parseStatement() (Statement, bool) {
 			op = "换"
 		}
 		return &AtomicStmt{Op: op, Name: name, Val: v}, true
+	case lex.TOK_创建线程, lex.TOK_等待线程:
+		p.next()
+		p.eat(lex.TOK_冒号)
+		var args []Expr
+		if p.at(lex.TOK_标识符) {
+			args = append(args, &IdentRef{Name: p.next().Literal})
+		}
+		p.stmtEnd()
+		return &CallStmt{Name: strings.TrimSuffix(t.Literal, "："), Args: args}, true
 	case lex.TOK_发送:
 		p.next()
 		p.eat(lex.TOK_冒号)
@@ -1234,7 +1243,6 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 				p.skipToSentenceEnd()
 				return nil, false
 			}
-			p.next()
 			v := p.parseExpr()
 			p.stmtEnd()
 			return &AssignStmt{Target: name, Index: idx, Value: v}, true
@@ -1440,11 +1448,15 @@ func (p *Parser) parsePrimary() Expr {
 		if p.at(lex.TOK_尖括号开) {
 			name += p.parseTypeRef()
 		}
-		if p.at(lex.TOK_尖括号开) {
-			name += p.parseTypeRef() // 定长：〈N〉
-		}
 		if p.at(lex.TOK_方括号开) {
 			return &CallExpr{Name: name, Args: p.parseArgList()}
+		}
+		if p.at(lex.TOK_尖括号开) {
+			// 定量声明：数组〈整数〉〈3〉
+			p.next()
+			长度 := p.parseExpr()
+			p.expect(lex.TOK_尖括号闭, "右尖括号")
+			return &ArrayLit{TypeName: name, Len: 长度}
 		}
 		p.errorAt(p.current(), "定长数组缺少长度：数组〈类型〉须带「【…】」或「〈长度〉」（§1.7.3 数组）")
 		return &AllocExpr{TypeName: name}
@@ -1457,6 +1469,16 @@ func (p *Parser) parsePrimary() Expr {
 			}
 		}
 		return &CallExpr{Name: "字符", Args: args}
+	case lex.TOK_可选, lex.TOK_成败, lex.TOK_弱引用, lex.TOK_易变:
+		p.next()
+		name := t.Literal
+		if p.at(lex.TOK_尖括号开) {
+			name += p.parseTypeRef()
+		}
+		if p.at(lex.TOK_方括号开) {
+			return &CallExpr{Name: name, Args: p.parseArgList()}
+		}
+		return &IdentRef{Name: name}
 	case lex.TOK_列表:
 		p.next()
 		name := "列表"
@@ -1563,7 +1585,18 @@ func (p *Parser) parseTypeRef() string {
 				inner.WriteString(p.next().Literal)
 				continue
 			}
-			inner.WriteString(p.parseTypeRef())
+			// 类型参数间的分隔符与约束冒号必须消费，否则循环不前进
+			if p.at(lex.TOK_顿号) || p.at(lex.TOK_逗号) || p.at(lex.TOK_冒号) {
+				inner.WriteString(p.next().Literal)
+				continue
+			}
+			before := p.pos
+			子 := p.parseTypeRef()
+			if p.pos == before {
+				p.next()
+				continue
+			}
+			inner.WriteString(子)
 		}
 		p.expect(lex.TOK_尖括号闭, "右尖括号")
 		return "〈" + inner.String() + "〉"
@@ -1594,7 +1627,18 @@ func (p *Parser) parseTypeRef() string {
 				sb.WriteString(p.next().Literal)
 				continue
 			}
-			sb.WriteString(p.parseTypeRef())
+			if p.at(lex.TOK_顿号) || p.at(lex.TOK_逗号) || p.at(lex.TOK_冒号) {
+				sb.WriteString(p.next().Literal)
+				continue
+			}
+			before := p.pos
+			子 := p.parseTypeRef()
+			if p.pos == before {
+				// 解析器没前进：吞一个 token 打破死循环（诊断已记）
+				p.next()
+				continue
+			}
+			sb.WriteString(子)
 		}
 		p.expect(lex.TOK_尖括号闭, "右尖括号")
 		sb.WriteString("〉")
