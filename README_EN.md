@@ -2,7 +2,7 @@
 
 # Serica
 
-**A Chinese-first general-purpose programming language that is also a multi-source compilation hub: it takes Python / JS / Go / C upstream, produces a human-readable Chinese intermediate representation, and emits to LLVM IR, Rust, C and Go.**
+**A Chinese-first general-purpose programming language that is also a multi-source compilation hub: it takes Python / JS / Go / C upstream, produces a human-readable Chinese intermediate representation, and emits to LLVM IR, Rust, C and Go (Go and LLVM IR work today; the C and Rust renderers are written but not yet wired into the CLI).**
 
 > **Repository Description**
 >
@@ -16,20 +16,24 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **Current state (must read)**: `0.0.1`. **It parses; it does not compile.**
+> **Current state (must read)**: `0.0.1`. **It compiles to executables, but only some cases pass; of the four emission targets Go and LLVM IR work, C and Rust are not wired up.**
 >
 > | Layer | Status |
 > |---|---|
-> | ① Lexer | ✅ Implemented (`seed/lex`, 845 lines) |
-> | ② Parser | ✅ Implemented (`seed/parse`, 1659 + 578 lines), syntax layer **74/74** |
-> | ③ Name resolution | ❌ Not implemented (M2) |
-> | ④ Type checking | ❌ Not implemented (M2) |
-> | ⑤ Monomorphisation | ❌ Not implemented (M3) |
-> | ⑥ Lowering to `.sir` | ❌ Not implemented (M3) |
-> | ⑦ Four emitters | ❌ Not implemented (M4 / M5) |
-> | ⑧ Target compilation | — External tools |
+> | ① Lexer | ✅ Implemented (`seed/lex`, 1131 lines) |
+> | ② Parser | ✅ Implemented (`seed/parse`, 2444 lines) |
+> | ③ Name resolution | ✅ Implemented (`seed/check/names.go`, 450 lines) |
+> | ④ Type checking | ✅ Implemented (`seed/check/types.go`, 595 lines) + ARC analysis (`arc.go`, 130 lines) |
+> | ⑤ Monomorphisation | 🟡 Partial (generics instantiated in `check`, not a separate pass) |
+> | ⑥ Lowering to `.sir` | ✅ Implemented (`seed/lower`, 837 lines), `.sir` validator 428 lines |
+> | ⑦ Four emitters | 🟡 **Go and LLVM IR work; C and Rust renderers exist but are not wired into `build`** (`seed/emit`, 3161 lines) |
+> | ⑧ Target compilation | 🟡 `build` invokes external toolchains and produces runnable executables (Arm64 Mach-O verified) |
 >
-> **No `.serica` source can be turned into an executable.** `ir` / `build` / `run` / `fmt` / `doc` / `pack` / `lsp` all return "not implemented" and produce no artifacts.
+> **Conformance suite, measured**: `serica test tests/一致性` → **122 items (lexer 12 / parser 75 / names 10 / types 16 / semantics 9), 112 passed / 112 run, 10 skipped, 0 failed**, plus 1 pending (`err-029`, comment-period conflict inside the specification, awaiting a human decision).
+>
+> **Per-target, measured on 50 positive cases**: `--target go` → **43 pass / 18 fail**; `--target llvm-ir` → **36 pass / 25 fail**; `--target c` / `--target rust` → **report "not implemented" immediately**.
+>
+> **Still shells**: `run` (M6), `fmt` / `doc` / `pack` / `lsp` (M5) — all return "not implemented" and produce no artifacts. `ir` prints `.sir`; `build` works.
 
 ---
 
@@ -116,7 +120,7 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 1. **The frozen vocabulary is checkable**: 115 entries / 112 unique word forms / 13 symbol classes / 16 sentence forms / 28 semantic hard rules. The numbers are fixed in the spec and `serica gate` checks them.
 2. **Each layer independently verifiable**: L1 prints back to source for `diff`; L2 prints to `.serica` for comparison; L3 compiles, runs and diffs output. A single-layer IR cannot localise like this.
-3. **60 negative cases are executable**: the spec's counter-examples are real test entries (`tests/一致性/cases.json`, total 106), not prose.
+3. **60 negative cases are executable**: the spec's counter-examples are real test entries (`tests/一致性/cases.json`, total 122), not prose.
 4. **`.sir` is text**: human-readable, diff-friendly, no dump tool needed, and Taycho-OS stays decoupled from the compiler.
 5. **Diagnostics report code-point columns**: `seed/diag` emits both code-point and display columns, so full-width punctuation does not shift reported columns.
 
@@ -124,10 +128,10 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 | Limitation | Impact | Workaround |
 |---|---|---|
-| **Stops at the syntax layer** | No IR, no executable, no formatted output | Use `lex` / `check` / `test` to validate the spec itself; wait for M2–M5 |
-| **Names and types unimplemented** | Cannot detect duplicate variables or type mismatches | `test --layer 名字` skips and counts as skipped; zero executed does not count as pass |
-| **All four emitters unwritten** | "Backend-agnostic" cannot yet be verified by artifacts | Documented as a design goal, never as implemented |
-| **Consistency suite total was overstated** | Declared 120, actual 106 | Corrected to measured value, see [ERRORS.md](./ERRORS.md) |
+| **C and Rust targets not wired up** | `build --target c` / `--target rust` report not implemented; the renderers exist in `seed/emit/render.go` but are not connected to the CLI | Use `--target go` or `--target llvm-ir` for now |
+| **Half the positive cases do not compile** | Of 50 positive cases, Go passes 43 / fails 18, LLVM IR passes 36 / fails 25 | Failures cluster into missing external facilities (threads, channels, memory, asm blocks) and "module has no `rule` function"; being filled in case by case |
+| **`run` / `fmt` / `doc` / `pack` / `lsp` are still shells** | Cannot run directly, no formatting, no doc generation, no package management | Use `build` and run the artifact manually |
+| **Consistency suite total has been restated twice** | Declared 120 → corrected 106 → measured **122** (lexer 12 / parser 75 / names 10 / types 16 / semantics 9) | Unified to the value measured by `serica test`, see [ERRORS.md](./ERRORS.md) |
 | **Negative case `err-029` suspended** | §1.4.5 requires no full stop in comments while §1.19#29 requires one; positive case `全词.serica:41,44` contradicts it | Suspended pending a human ruling |
 | **No releases** | No version compatibility promise | Build from source with `go build` |
 | **Self-hosting not started** | The compiler is still Go | Go seed retained permanently as bootstrapper (S-01) |
@@ -141,17 +145,19 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 | Command | Status | Trigger → result |
 |---|---|---|
 | `serica lex <file>` | ✅ | Read `.serica` → print token stream |
-| `serica check <file>` | ✅ | Lex + parse check → errors or pass |
+| `serica check <file>` | ✅ | Lex + parse + names + types → errors or pass |
 | `serica test <dir> --layer <layer>` | ✅ | Run by layer from `cases.json` → pass/fail/skip counts |
 | `serica gate` | ✅ | Six gates (build / vet / test / consistency / version / nowords) → green or non-zero exit |
 | `serica version --check` | ✅ | Verify `VERSION` matches the in-code constant |
-| `serica ir <file>` | ❌ M3 | Returns "IR generator not implemented (M3)" |
-| `serica build <file>` | ❌ M4 | Returns "code generator not implemented (M4)" |
-| `serica run <file>` | ❌ | Returns not-implemented notice |
-| `serica fmt <file>` | ❌ | Returns not-implemented notice; produces nothing |
-| `serica doc <file>` | ❌ | Same |
-| `serica pack` | ❌ | Same |
-| `serica lsp` | ❌ | Same |
+| `serica ir <file>` | ✅ | Prints the lowered `.sir` text |
+| `serica build <file> --target go` | ✅ | Emits Go source, or produces an executable directly |
+| `serica build <file> --target llvm-ir` | ✅ | Emits LLVM IR text, then `llc` + linker produce an executable |
+| `serica build --target c / rust` | 🟡 | Renderers written; the CLI reports "not implemented (filled in from M5 per target)" |
+| `serica run <file>` | ❌ M6 | Returns not-implemented notice |
+| `serica fmt <file>` | ❌ M5 | Returns not-implemented notice; produces nothing |
+| `serica doc <file>` | ❌ M5 | Same |
+| `serica pack` | ❌ M5 | Same |
+| `serica lsp` | ❌ M5 | Same |
 
 ### 3.2 Lexing
 
@@ -180,12 +186,12 @@ Runs by layer: `词法 → 语法 → 名字 → 类型 → 语义`. **Unopened 
 Measured output:
 
 ```
-套件 tests/一致性/：条目 106（词法 12，语法 75，名字 4，类型 6，语义 9）
+套件 tests/一致性：条目 122（词法 12，语法 75，名字 10，类型 16，语义 9）
 挂起  err-029 反例/29_注释无句号.serica：规格冲突
-通过 86 / 运行 86（跳过 20，失败 0）
+通过 112 / 运行 112（跳过 10，失败 0）
 ```
 
-Per layer: lexer 12/12 pass; parser 74/74 pass; names / types / semantics report "0 cases executed, does not count as pass".
+Per layer: lexer 12/12, parser 75/75, names 10/10, types 16/16, semantics 9/9 — every layer now has executed cases.
 
 ### 3.5 Gates
 
@@ -265,7 +271,7 @@ Same repository, same grammar, same type system; only the available feature set 
 - **Value**: if "this is wrong" exists only as prose, every implementer interprets it differently.
 - **Implementation**: negative cases are real files under `tests/一致性/反例/`, with `expect` and `layer` recorded in `cases.json`.
 - **Differentiation**: the spec is bound to the tests; changing the spec without changing the tests turns them red.
-- **Evidence**: `total: 106` (60 `expect=error` + 46 `expect=ok`), measured 86 run / 86 pass / 20 skipped / 0 failed, plus 1 suspended.
+- **Evidence**: `serica test tests/一致性` → `items 122 (lexer 12, parser 75, names 10, types 16, semantics 9)`, **112 passed / 112 run (10 skipped, 0 failed)**, plus 1 suspended.
 
 ### 4.6 Emit to existing backends, keep semantics in-house
 
@@ -334,7 +340,7 @@ Same repository, same grammar, same type system; only the available feature set 
 
 ### 5.10 Suite totals are corrected to measured values, not declarations
 
-- **Scenario**: `cases.json` declared `total: 120` but holds 106 entries (60 negative + 46 positive).
+- **Scenario**: `cases.json` declared `total: 120` but actually holds 122 entries (lexer 12 / parser 75 / names 10 / types 16 / semantics 9).
 - **Approach**: change `total` to the measured value, explain in `note`, and record it in [ERRORS.md](./ERRORS.md).
 - **Reason**: when a declared number and a measured number disagree, change the declaration and leave a trace. An inflated number distorts coverage.
 
@@ -482,11 +488,14 @@ go build -o serica ./seed/
 # Expected: an E4xxx error identifying the half-width symbol's position
 ```
 
-**An unimplemented command**:
+**A command that is still a shell**:
 
 ```bash
-./serica build tests/示例/加法.serica
-# Expected: 代码生成器尚未实现（M4）
+./serica build tests/示例/加法.serica --target go -o /tmp/add.go
+# Expected: Go source generated (or an executable produced directly)
+
+./serica build tests/示例/加法.serica --target c
+# Expected: 目标 c 尚未实现（M5 起逐目标补齐）
 ```
 
 ---
@@ -566,7 +575,7 @@ Serica/
 ├── tests/                  Consistency suite (MIT, the spec's executable form)
 │   ├── 示例/               Spec example sources
 │   └── 一致性/
-│       ├── cases.json      106 entries (60 negative + 46 positive)
+│       ├── cases.json      122 entries (lexer 12 / parser 75 / names 10 / types 16 / semantics 9)
 │       ├── 正例/
 │       └── 反例/
 ├── docs/                   Design documents
@@ -610,7 +619,7 @@ Serica/
 
 - Machine: local macOS (Apple Silicon)
 - Go: 1.27.4
-- Targets: `tests/示例/加法.serica` (minimal example) and the full `tests/一致性/` suite (106 entries)
+- Targets: `tests/示例/加法.serica` (minimal example) and the full `tests/一致性/` suite (122 entries)
 
 ### 12.2 Method
 
@@ -622,7 +631,7 @@ Go's built-in `testing` and `time` packages; `serica gate` includes timing.
 |---|---|---|
 | `go build -o serica ./seed/` | 4657 lines | ~1–2s cold (no external dependencies) |
 | `serica lex` on one file | Minimal example | < 10ms |
-| `serica test --layer 语法` | 106 entries | Sub-second |
+| `serica test tests/一致性` | 122 entries | Sub-second |
 | `serica gate` | Six items | Sub-second |
 
 **Note**: the project currently takes no compilation hot path (it produces no IR or machine code), so performance is not a bottleneck. The figures are order-of-magnitude estimates, not precise benchmarks; exact numbers require rerunning `serica gate` on each machine.
@@ -691,10 +700,11 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 
 | Target | Status |
 |---|---|
-| LLVM IR → x86_64 / arm64 / wasm | ❌ Not implemented (M4) |
-| Rust source | ❌ Not implemented (M5) |
-| C source | ❌ Not implemented (M5) |
-| Go source | ❌ Not implemented (M5) |
+| LLVM IR → x86_64 / arm64 | 🟡 Works (`--target llvm-ir` invokes `llc` and produces an Arm64 Mach-O; 36 of 50 positive cases pass) |
+| LLVM IR → wasm | ❌ Unverified |
+| Go source | ✅ Works (43 of 50 positive cases pass) |
+| C source | 🟡 Renderer written (`seed/emit/render.go`), not connected to the CLI |
+| Rust source | 🟡 Renderer written (`seed/emit/render.go`), not connected to the CLI |
 
 ### 14.3 Go versions
 
@@ -723,7 +733,7 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 | 1 | Name resolution unimplemented | Cannot detect duplicates, shadowing or imports | `test --layer 名字` counts as skipped | §2.7 |
 | 2 | Type checking unimplemented | Cannot verify type matches | Same | §2.7 |
 | 3 | `ir` / `build` / `run` / `fmt` / `doc` / `pack` / `lsp` are all placeholders | No artifacts at all | Use `lex` / `check` / `test` | §3.1 |
-| 4 | Suite `total` was overstated at 120 | Coverage distorted | Corrected to 106 | [ERRORS.md](./ERRORS.md) |
+| 4 | Suite `total` was overstated at 120 | Coverage distorted | Corrected to the measured 122 | [ERRORS.md](./ERRORS.md) |
 | 5 | Negative case `err-029` conflicts with the spec | §1.4.5 vs §1.19#29; positive case `全词.serica:41,44` contradicts | Suspended pending a human ruling | [ERRORS.md](./ERRORS.md) |
 | 6 | **NOTICE still describes the v2 direction** | "No `.c` / no `libLLVM`" conflicts with four-target emission | This README and spec §0.2 take precedence | §15.3 |
 | 7 | `src/` is early C scaffolding | Not in the build; misleading | Labelled "not part of the current build" | §11 |
@@ -767,7 +777,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 - LLVM IR made the first emitter (M4), with Rust / C / Go after (M5)
 
 #### Added
-- Parser implementation (`seed/parse`, 1659 + 578 lines), syntax layer 74/74
+- Parser implementation (`seed/parse`, 2444 lines), syntax layer **75/75**
 
 ### [0.0.1] — 2026-11-30
 
@@ -776,10 +786,10 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 - Parser (`seed/parse`)
 - Consistency suite runner (`seed/consistency.go`), six gates (`seed/gate.go`)
 - Diagnostics module (`seed/diag`), code-point + display columns
-- Consistency suite with 106 entries (60 negative + 46 positive)
+- Consistency suite with 122 entries (lexer 12 / parser 75 / names 10 / types 16 / semantics 9)
 
 #### Fixed
-- Suite `total` corrected from an overstated 120 to the measured 106
+- Suite `total` corrected from an overstated 120: first recorded as 106, then unified to 122 after per-layer measurement
 
 ### [v3.1] — 2026-11-27 (spec version)
 

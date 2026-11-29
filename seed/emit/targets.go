@@ -59,7 +59,11 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 		p.签名[名] = f.结果
 	}
 	for 名, f := range m.通用 {
-		p.签名[名] = f.结果
+		结 := f.结果
+		if 是类型参数(f, 结) {
+			结 = "Int64"
+		}
+		p.签名[名] = 结
 	}
 	for _, 名 := range m.函数序() {
 		if err := p.发函数(m.函数[名], false); err != nil {
@@ -82,6 +86,16 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 	return p, nil
 }
 
+// 是类型参数 判断类型名是否为该泛型的类型参数（类型参数一律擦成 Int64）。
+func 是类型参数(f *函数, t string) bool {
+	if f.类型参数 != nil {
+		if _, ok := f.类型参数[t]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *程序) 发函数(f *函数, 泛型 bool) error {
 	fp := &函数程序{名: f.名, 结果: f.结果}
 	for _, 参 := range f.参数 {
@@ -91,10 +105,24 @@ func (p *程序) 发函数(f *函数, 泛型 bool) error {
 		}
 		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: t})
 	}
-	if 泛型 && f.类型参数[fp.结果] {
+	if 泛型 && 是类型参数(f, fp.结果) {
 		fp.结果 = "Int64"
 	}
-	p.签名[f.名] = f.结果
+	if 泛型 {
+		for i := range fp.参数 {
+			if 是类型参数(f, fp.参数[i].类型) {
+				fp.参数[i].类型 = "Int64"
+			}
+		}
+	}
+	if 泛型 {
+		for i := range fp.局部 {
+			if 是类型参数(f, fp.局部[i].类型) {
+				fp.局部[i].类型 = "Int64"
+			}
+		}
+	}
+	p.签名[f.名] = fp.结果
 	c := &三地址{程: p, 函: fp, 变量: map[string]string{}}
 	for _, 参 := range fp.参数 {
 		c.变量[参.名] = 参.类型
@@ -408,7 +436,17 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			return "", err
 		}
 		名 := c.新名()
-		c.加(指令{K: "decl", A: 名, B: "field", T: "Int64", C: 基 + "." + n.List[2].Atom})
+		字段类型 := "Int64"
+		基类型 := ""
+		if len(n.List[1].List) == 0 {
+			基类型 = c.变量[n.List[1].Atom]
+		}
+		for _, f := range c.程.记录[基类型] {
+			if f.名 == n.List[2].Atom {
+				字段类型 = f.类型
+			}
+		}
+		c.加(指令{K: "decl", A: 名, B: "field", T: 字段类型, C: 基 + "." + n.List[2].Atom})
 		c.函.指令[len(c.函.指令)-1].C = 基 + "." + n.List[2].Atom
 		return 名, nil
 	case "list-literal":
