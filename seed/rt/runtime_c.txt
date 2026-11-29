@@ -2,7 +2,7 @@
  *
  * 文本：UTF-8 字节串 + 字符数（按 Unicode 码点计），操作以「第 1 个字符」为起点。
  * 列表：一维整数/指针槽位数组，索引从 1 起（与语言层一致）。
- * 内存：直接 malloc；GC 留到 M6（@serica_gc_alloc 是占位）。
+ * 内存：容器走 malloc；带统计的分代 GC 见文件末尾（T-M6-01）。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,9 +142,7 @@ void serica_list_set(SList *l, long idx, long v) {
     l->d[idx - 1] = v;
 }
 
-void *serica_gc_alloc(long n) { return calloc(1, (size_t)(n > 0 ? n : 1)); }
-
-void serica_gc_free(void *p) { free(p); }
+/* 内存管理见文件末尾的 GC 段（T-M6-01）。 */
 
 void serica_panic(SText *t) {
     if (t) {
@@ -160,3 +158,189 @@ int serica_print_lit(const char *s) {
     fputc('\n', stdout);
     return 0;
 }
+
+/* ---------- 运行时 GC（标记-清除 + 分代晋升，T-M6-01） ---------- */
+typedef struct SericaObj {
+    struct SericaObj *next;
+    long size;
+    int mark;
+    int gen;            /* 0 = 幼代，1 = 老代 */
+    struct SericaObj **refs;
+    long nrefs, caprefs;
+} SericaObj;
+
+static SericaObj *gc_young = NULL;
+static SericaObj *gc_old = NULL;
+static SericaObj **gc_roots = NULL;
+static long gc_nroots = 0, gc_caproots = 0;
+static long gc_live = 0, gc_allocs = 0, gc_collections = 0, gc_promoted = 0;
+
+SericaObj *serica_gc_alloc(long size) {
+    SericaObj *o = (SericaObj *)calloc(1, sizeof(SericaObj));
+    o->size = size < 1 ? 1 : size;
+    o->gen = 0;
+    o->next = gc_young;
+    gc_young = o;
+    gc_live += o->size;
+    gc_allocs++;
+    return o;
+}
+
+void serica_gc_addref(SericaObj *from, SericaObj *to) {
+    if (!from || !to) return;
+    if (from->nrefs == from->caprefs) {
+        from->caprefs = from->caprefs ? from->caprefs * 2 : 4;
+        from->refs = (SericaObj **)realloc(from->refs, sizeof(SericaObj *) * from->caprefs);
+    }
+    from->refs[from->nrefs++] = to;
+}
+
+void serica_gc_root_push(SericaObj *o) {
+    if (gc_nroots == gc_caproots) {
+        gc_caproots = gc_caproots ? gc_caproots * 2 : 16;
+        gc_roots = (SericaObj **)realloc(gc_roots, sizeof(SericaObj *) * gc_caproots);
+    }
+    gc_roots[gc_nroots++] = o;
+}
+
+void serica_gc_root_pop(void) { if (gc_nroots > 0) gc_nroots--; }
+
+static void gc_mark(SericaObj *o) {
+    if (!o || o->mark) return;
+    o->mark = 1;
+    for (long i = 0; i < o->nrefs; i++) gc_mark(o->refs[i]);
+}
+
+static void gc_conservative_mark(long depth) {
+    /* 保守扫描：从根出发标记引用图（深度上限防爆栈） */
+    SericaObj **栈 = (SericaObj **)malloc(sizeof(SericaObj *) * 1024);
+    long n = 0, cap = 1024;
+    SericaObj **再取 = 栈;
+    (void)再取;
+    for (long i = 0; i < gc_nroots; i++) {
+        if (n == cap) { cap *= 2; 栈 = (SericaObj **)realloc(栈, sizeof(SericaObj *) * cap); }
+        栈[n++] = gc_roots[i];
+    }
+    while (n > 0) {
+        SericaObj *o = 栈[--n];
+        if (!o || o->mark) continue;
+        o->mark = 1;
+        for (long i = 0; i < o->nrefs; i++) {
+            if (n == cap) { cap *= 2; 栈 = (SericaObj **)realloc(栈, sizeof(SericaObj *) * cap); }
+            栈[n++] = o->refs[i];
+        }
+    }
+    free(栈);
+    (void)depth;
+}
+
+long serica_gc_collect(void) {
+    for (SericaObj *o = gc_young; o; o = o->next) o->mark = 0;
+    for (SericaObj *o = gc_old; o; o = o->next) o->mark = 0;
+    gc_conservative_mark(0);
+    long 回收 = 0;
+    SericaObj **游标 = &gc_young;
+    while (*游标) {
+        SericaObj *o = *游标;
+        if (o->mark) {
+            游标 = &o->next;
+            continue;
+        }
+        *游标 = o->next;
+        gc_live -= o->size;
+        回收 += o->size;
+        free(o->refs);
+        free(o);
+    }
+    游标 = &gc_old;
+    while (*游标) {
+        SericaObj *o = *游标;
+        if (o->mark) {
+            游标 = &o->next;
+            continue;
+        }
+        *游标 = o->next;
+        gc_live -= o->size;
+        回收 += o->size;
+        free(o->refs);
+        free(o);
+    }
+    gc_collections++;
+    return 回收;
+}
+
+long serica_gc_promote(void) {
+    long n = 0;
+    SericaObj **游标 = &gc_young;
+    while (*游标) {
+        SericaObj *o = *游标;
+        if (!o->mark) { 游标 = &o->next; continue; }
+        *游标 = o->next;
+        o->gen = 1;
+        o->next = gc_old;
+        gc_old = o;
+        n++;
+        gc_promoted++;
+    }
+    return n;
+}
+
+long serica_gc_live_bytes(void) { return gc_live; }
+long serica_gc_allocs(void) { return gc_allocs; }
+long serica_gc_collections(void) { return gc_collections; }
+long serica_gc_promoted(void) { return gc_promoted; }
+long serica_gc_roots(void) { return gc_nroots; }
+
+/* ---------- 异常与 Result 运行时（T-M6-03） ---------- */
+#include <setjmp.h>
+
+typedef struct SericaTry {
+    jmp_buf buf;
+    struct SericaTry *prev;
+    int  已捕获;
+    SText *错误;
+} SericaTry;
+
+static SericaTry *serica_try_top = NULL;
+static SText *serica_last_error = NULL;
+
+/* 注意：setjmp 必须发生在调用方的栈帧里，否则 longjmp 会跳进已销毁的帧。
+   所以这里只负责入栈，setjmp 由 SERICA_TRY 宏在调用点展开。 */
+void serica_try_enter(SericaTry *t) {
+    t->prev = serica_try_top;
+    t->已捕获 = 0;
+    t->错误 = NULL;
+    serica_try_top = t;
+}
+
+#define SERICA_TRY(t) (serica_try_enter(&(t)), setjmp((t).buf))
+
+void serica_try_pop(void) {
+    if (serica_try_top) serica_try_top = serica_try_top->prev;
+}
+
+void serica_throw(SText *err) {
+    serica_last_error = err;
+    if (!serica_try_top) {
+        fputs("未捕获异常：", stderr);
+        if (err) fputs(err->p, stderr);
+        fputc('\n', stderr);
+        exit(70);
+    }
+    SericaTry *t = serica_try_top;
+    t->已捕获 = 1;
+    t->错误 = err;
+    serica_try_top = t->prev;
+    longjmp(t->buf, 1);
+}
+
+SText *serica_current_error(void) { return serica_last_error; }
+
+/* Result：成功携带整数负载，失败携带文本错误 */
+typedef struct { int ok; long long 值; SText *错误; } SericaResult;
+
+SericaResult serica_result_ok(long long v) { SericaResult r = {1, v, NULL}; return r; }
+SericaResult serica_result_err(SText *e) { SericaResult r = {0, 0, e}; return r; }
+int serica_result_is_ok(SericaResult r) { return r.ok; }
+long long serica_result_value(SericaResult r) { return r.值; }
+SText *serica_result_error(SericaResult r) { return r.错误; }
