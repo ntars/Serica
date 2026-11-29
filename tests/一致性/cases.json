@@ -1,6 +1,6 @@
 {
-  "total": 90,
-  "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂",
+  "total": 106,
+  "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂 ｜ 2026-11-30：补 16 条句式正例（正例/句式/），total 随条目数更正",
   "层序": [
     "词法",
     "语法",
@@ -706,6 +706,118 @@
       "expect": "error",
       "error_contains": "赋值",
       "layer": "语义"
+    },
+    {
+      "id": "sent-01",
+      "kind": "parse",
+      "file": "正例/句式/01_赋值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-02",
+      "kind": "parse",
+      "file": "正例/句式/02_带类型赋值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-03",
+      "kind": "parse",
+      "file": "正例/句式/03_如果否则.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-04",
+      "kind": "parse",
+      "file": "正例/句式/04_多句分支.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-05",
+      "kind": "parse",
+      "file": "正例/句式/05_跳出.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-06",
+      "kind": "parse",
+      "file": "正例/句式/06_返回.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-07",
+      "kind": "parse",
+      "file": "正例/句式/07_抛出.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-08",
+      "kind": "parse",
+      "file": "正例/句式/08_函数段.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-09",
+      "kind": "parse",
+      "file": "正例/句式/09_通用.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-10",
+      "kind": "parse",
+      "file": "正例/句式/10_列表.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-11",
+      "kind": "parse",
+      "file": "正例/句式/11_数组项.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-12",
+      "kind": "parse",
+      "file": "正例/句式/12_匹配.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-13",
+      "kind": "parse",
+      "file": "正例/句式/13_记录构造.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-14",
+      "kind": "parse",
+      "file": "正例/句式/14_调用.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-15",
+      "kind": "parse",
+      "file": "正例/句式/15_注释.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-16",
+      "kind": "parse",
+      "file": "正例/句式/16_汇编结束.serica",
+      "expect": "ok",
+      "layer": "语法"
     }
   ]
 }

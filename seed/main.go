@@ -81,40 +81,68 @@ func cmdCheck(args []string) {
 		fmt.Fprintf(os.Stderr, "错误：需要指定文件\n")
 		os.Exit(1)
 	}
-
 	for _, filename := range args {
-		source, err := os.ReadFile(filename)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", filename, err)
+		if _, ok := 解析一篇(filename); !ok {
 			os.Exit(1)
 		}
+	}
+}
 
-		l := lex.New(string(source))
-		tokens, errors := l.Tokenize()
+// 解析一篇 依次跑词法、语法，把全部诊断打到 stdout；返回 nil 表示两层都通过。
+func 解析一篇(filename string) (*parse.Article, bool) {
+	source, err := os.ReadFile(filename)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", filename, err)
+		return nil, false
+	}
 
-		if len(errors) > 0 {
-			for _, e := range errors {
-				fmt.Printf("%s\n", e.Error())
-			}
-			os.Exit(1)
+	l := lex.New(string(source))
+	tokens, errors := l.Tokenize()
+	if len(errors) > 0 {
+		for _, e := range errors {
+			fmt.Printf("%s\n", e.Error())
 		}
+		return nil, false
+	}
 
-		fmt.Printf("%s: 词法检查通过（%d tokens）\n", filepath.Base(filename), len(tokens))
-
-		// 语法分析
-		p := parse.New(tokens)
-		article, parseErrors := p.Parse()
-
-		if len(parseErrors) > 0 {
-			for _, e := range parseErrors {
-				fmt.Printf("%s\n", e.Error())
-			}
-			os.Exit(1)
+	p := parse.New(tokens)
+	article, parseErrors := p.Parse()
+	if len(parseErrors) > 0 {
+		for _, e := range parseErrors {
+			fmt.Printf("%s\n", e.Error())
 		}
+		return nil, false
+	}
 
-		// 打印 AST
+	fmt.Printf("%s: 词法 %d tokens，语法通过\n", filepath.Base(filename), len(tokens))
+	return article, true
+}
+
+func cmdAST(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintf(os.Stderr, "错误：需要指定文件\n")
+		os.Exit(1)
+	}
+	fails := 0
+	for _, filename := range args {
+		article, ok := 解析一篇(filename)
+		if !ok {
+			fails++
+			continue
+		}
 		printAST(article, 0)
 	}
+	if fails > 0 {
+		os.Exit(1)
+	}
+}
+
+// 类型文本 在类型还没有尖括号时补上，避免打印出「〈〈整数〉〉」。
+func 类型文本(t string) string {
+	if strings.HasPrefix(t, "〈") {
+		return t
+	}
+	return "〈" + t + "〉"
 }
 
 func printAST(article *parse.Article, indent int) {
@@ -148,7 +176,7 @@ func printAST(article *parse.Article, indent int) {
 			for _, entry := range s.Entries {
 				fmt.Printf("%s    %s", prefix, entry.Name)
 				if entry.BaseType != "" {
-					fmt.Printf("〈%s〉", entry.BaseType)
+					fmt.Print(类型文本(entry.BaseType))
 				}
 				if len(entry.Constraints) > 0 {
 					fmt.Printf("（%s）", strings.Join(entry.Constraints, "、"))
@@ -168,7 +196,7 @@ func printAST(article *parse.Article, indent int) {
 						}
 						fmt.Printf("%s", field.Name)
 						if field.TypeRef != "" {
-							fmt.Printf("〈%s〉", field.TypeRef)
+							fmt.Print(类型文本(field.TypeRef))
 						}
 					}
 					fmt.Printf("〉")
@@ -191,7 +219,7 @@ func printAST(article *parse.Article, indent int) {
 			for _, entry := range s.Entries {
 				fmt.Printf("%s    %s", prefix, entry.Name)
 				if entry.TypeRef != "" {
-					fmt.Printf("〈%s〉", entry.TypeRef)
+					fmt.Print(类型文本(entry.TypeRef))
 				}
 				fmt.Println()
 			}
@@ -201,7 +229,7 @@ func printAST(article *parse.Article, indent int) {
 			for _, param := range s.Params {
 				fmt.Printf("%s    %s", prefix, param.Name)
 				if param.TypeRef != "" {
-					fmt.Printf("〈%s〉", param.TypeRef)
+					fmt.Print(类型文本(param.TypeRef))
 				}
 				fmt.Println()
 			}
@@ -211,7 +239,7 @@ func printAST(article *parse.Article, indent int) {
 			for _, entry := range s.Entries {
 				fmt.Printf("%s    %s", prefix, entry.Name)
 				if entry.TypeRef != "" {
-					fmt.Printf("〈%s〉", entry.TypeRef)
+					fmt.Print(类型文本(entry.TypeRef))
 				}
 				fmt.Println()
 			}
@@ -251,7 +279,7 @@ func printAST(article *parse.Article, indent int) {
 					}
 					fmt.Printf("%s", param.Name)
 					if param.TypeRef != "" {
-						fmt.Printf("〈%s〉", param.TypeRef)
+						fmt.Print(类型文本(param.TypeRef))
 					}
 				}
 				fmt.Printf("〉")
@@ -279,7 +307,7 @@ func printAST(article *parse.Article, indent int) {
 					}
 					fmt.Printf("%s", param.Name)
 					if param.TypeRef != "" {
-						fmt.Printf("〈%s〉", param.TypeRef)
+						fmt.Print(类型文本(param.TypeRef))
 					}
 				}
 				fmt.Printf("〉")
@@ -593,6 +621,8 @@ func main() {
 		cmdLex(args)
 	case "check":
 		cmdCheck(args)
+	case "ast":
+		cmdAST(args)
 	case "ir":
 		cmdIR(args)
 	case "build":

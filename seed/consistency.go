@@ -68,8 +68,13 @@ func cmdTest(args []string) int {
 
 	s, err := 载入套件(dir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误：%v\n", err)
-		return 1
+		// 手册 M1 退出标准给的是目录口径（`./serica test tests/一致性/正例/`），
+		// 目录下没有 cases.json 时按文件名扫，并从最近的祖先套件借用例元数据。
+		s, err = 载入目录套件(dir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "错误：%v\n", err)
+			return 1
+		}
 	}
 	if s.Total != len(s.Cases) {
 		fmt.Printf("警告：cases.json 的 total=%d 与实际条目 %d 不一致\n", s.Total, len(s.Cases))
@@ -154,6 +159,84 @@ func 载入套件(dir string) (*套件, error) {
 	}
 	sort.SliceStable(s.Cases, func(i, j int) bool { return s.Cases[i].Layer < s.Cases[j].Layer })
 	return &s, nil
+}
+
+// 载入目录套件 直接扫目录下的 .serica 文件（手册的目录口径）。
+// 元数据优先级：最近祖先目录的 cases.json 里有对应条目 → 用它的 layer/expect/error_contains；
+// 没有条目 → 默认 expect=ok、layer=语法。层未实现时同样计入跳过。
+func 载入目录套件(dir string) (*套件, error) {
+	var files []string
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".serica") {
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("扫目录 %s 失败：%v", dir, err)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s 下没有一个 .serica 文件", dir)
+	}
+	sort.Strings(files)
+
+	元数据 := 祖先用例表(dir)
+	s := &套件{Total: len(files)}
+	for _, path := range files {
+		rel, _ := filepath.Rel(dir, path)
+		rel = filepath.ToSlash(rel)
+		c := 用例{ID: "dir-" + rel, Kind: "check", File: rel, Expect: "ok", Layer: "语法"}
+		if m, ok := 元数据[rel]; ok {
+			c.Kind = m.Kind
+			c.Expect = m.Expect
+			c.ErrorContains = m.ErrorContains
+			if m.Layer != "" {
+				c.Layer = m.Layer
+			}
+			c.Skip = m.Skip
+		}
+		s.Cases = append(s.Cases, c)
+	}
+	sort.SliceStable(s.Cases, func(i, j int) bool { return s.Cases[i].Layer < s.Cases[j].Layer })
+	return s, nil
+}
+
+// 祖先用例表 从上溯目录里找 cases.json，把它的条目重定基到 dir 的相对路径。
+func 祖先用例表(dir string) map[string]用例 {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	for up := filepath.Dir(abs); ; up = filepath.Dir(up) {
+		path := filepath.Join(up, "cases.json")
+		if data, err := os.ReadFile(path); err == nil {
+			var s 套件
+			if json.Unmarshal(data, &s) == nil {
+				prefix, err := filepath.Rel(up, abs)
+				if err != nil {
+					return nil
+				}
+				prefix = filepath.ToSlash(prefix) + "/"
+				out := map[string]用例{}
+				for _, c := range s.Cases {
+					f := filepath.ToSlash(c.File)
+					if strings.HasPrefix(f, prefix) {
+						out[strings.TrimPrefix(f, prefix)] = c
+					}
+				}
+				if len(out) > 0 {
+					return out
+				}
+			}
+		}
+		if up == filepath.Dir(up) {
+			return nil
+		}
+	}
 }
 
 // 跑一条 执行单条用例。返回 (是否与预期一致, 说明)。
