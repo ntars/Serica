@@ -10,42 +10,45 @@ import (
 
 const rust运行时代码 = `use std::process::exit;
 
-#[derive(Clone)]
-pub struct LList { pub d: Vec<i64> }
+#[derive(Clone, Default)]
+pub struct LList { pub d: std::rc::Rc<std::cell::RefCell<Vec<i64>>> }
 
 impl LList {
-    pub fn new() -> LList { LList { d: Vec::new() } }
-    pub fn of(v: Vec<i64>) -> LList { LList { d: v } }
+    pub fn new() -> LList { LList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
+    pub fn of(v: Vec<i64>) -> LList {
+        LList { d: std::rc::Rc::new(std::cell::RefCell::new(v)) }
+    }
 }
 
 pub fn rt_new_list() -> LList { LList::new() }
 
-pub fn rt_push(l: &mut LList, v: i64) { l.d.push(v); }
+pub fn rt_push(l: &mut LList, v: i64) { l.d.borrow_mut().push(v); }
 
 pub fn rt_remove(l: &mut LList, i: i64) {
     let k = (i - 1) as usize;
-    if k >= l.d.len() { rt_panic("下标越界"); }
-    l.d.remove(k);
+    if k >= l.d.borrow().len() { rt_panic("下标越界"); }
+    l.d.borrow_mut().remove(k);
 }
 
 pub fn rt_insert(l: &mut LList, i: i64, v: i64) {
     let k = (i - 1) as usize;
-    if k > l.d.len() { rt_panic("下标越界"); }
-    l.d.insert(k, v);
+    if k > l.d.borrow().len() { rt_panic("下标越界"); }
+    l.d.borrow_mut().insert(k, v);
 }
 
-pub fn rt_len(l: &LList) -> i64 { l.d.len() as i64 }
+pub fn rt_len(l: &LList) -> i64 { l.d.borrow().len() as i64 }
 
 pub fn rt_get(l: &LList, i: i64) -> i64 {
     let k = (i - 1) as usize;
-    if k >= l.d.len() { rt_panic("下标越界"); }
-    l.d[k]
+    let d = l.d.borrow();
+    if k >= d.len() { drop(d); rt_panic("下标越界"); }
+    d[k]
 }
 
 pub fn rt_set(l: &mut LList, i: i64, v: i64) {
     let k = (i - 1) as usize;
-    if k >= l.d.len() { rt_panic("下标越界"); }
-    l.d[k] = v;
+    if k >= l.d.borrow().len() { rt_panic("下标越界"); }
+    l.d.borrow_mut()[k] = v;
 }
 
 pub fn rt_text_len(s: &String) -> i64 { s.chars().count() as i64 }
@@ -89,7 +92,7 @@ func 渲染Rust(p *程序) string {
 	r.b.WriteString(rust运行时代码)
 	r.空行()
 	for _, t := range 记录序(p) {
-		r.行("#[derive(Clone)]")
+		r.行("#[derive(Clone, Default)]")
 		r.行(fmt.Sprintf("pub struct %s {", t))
 		r.缩++
 		for _, f := range p.记录[t] {
@@ -99,26 +102,26 @@ func 渲染Rust(p *程序) string {
 		r.行("}")
 		r.空行()
 	}
-	for _, g := range p.全局 {
-		t := rustType(g.类型)
-		if t == "" {
-			t = "i64"
+	if len(p.全局) > 0 {
+		r.行("#[derive(Default)]")
+		r.行("pub struct Env {")
+		r.缩++
+		for _, g := range p.全局 {
+			t := rustType(g.类型)
+			if t == "" {
+				t = "i64"
+			}
+			r.行(fmt.Sprintf("pub %s: %s,", g.名, t))
 		}
-		r.行(fmt.Sprintf("static mut %s: %s = %s;", g.名, t, rust全局初值(g.类型)))
+		r.缩--
+		r.行("}")
+		r.空行()
 	}
-	r.空行()
+
 	for _, f := range p.函数 {
 		r.行(r.函数签名(f))
 		r.缩++
-		if len(p.全局) > 0 {
-			r.行("unsafe {")
-			r.缩++
-		}
 		r.发函数体(f)
-		if len(p.全局) > 0 {
-			r.缩--
-			r.行("}")
-		}
 		r.缩--
 		r.行("}")
 		r.空行()
@@ -127,17 +130,24 @@ func 渲染Rust(p *程序) string {
 	return r.b.String()
 }
 
-func rust全局初值(t string) string {
+// 常初值 生成能在 static 里使用的常量表达式。
+func 常初值(p *程序, t string) string {
+	if 字段们, ok := p.记录[t]; ok {
+		var 段 []string
+		for _, f := range 字段们 {
+			段 = append(段, f.名+": "+常初值(p, f.类型))
+		}
+		return t + " { " + strings.Join(段, ", ") + " }"
+	}
 	switch rustType(t) {
-	case "String":
-		return "String::new()"
 	case "LList":
 		return "LList::new()"
+	case "String":
+		return "String::new()"
 	case "":
 		return "0"
-	default:
-		return 零字面("rust", t)
 	}
+	return 零字面("rust", t)
 }
 
 func (r *渲染) 发主程序Rust() {
@@ -145,8 +155,7 @@ func (r *渲染) 发主程序Rust() {
 	r.行("fn main() {")
 	r.缩++
 	if len(p.全局) > 0 {
-		r.行("unsafe {")
-		r.缩++
+		r.行("let mut env = Env::default();")
 	}
 	for _, 例 := range p.例子 {
 		r.行("{")
@@ -164,14 +173,22 @@ func (r *渲染) 发主程序Rust() {
 		var 实参 []string
 		for _, 参 := range p.规则.参数 {
 			if t, ok := 名表[参.名]; ok {
-				if rustType(t) == "String" || rustType(t) == "LList" {
-					实参 = append(实参, "&"+参.名)
-				} else {
-					实参 = append(实参, 参.名)
+				switch rustType(t) {
+				case "String", "LList":
+					实参 = append(实参, 参.名+".clone()")
+				default:
+					if _, 是记录 := p.记录[t]; 是记录 {
+						实参 = append(实参, 参.名+".clone()")
+					} else {
+						实参 = append(实参, 参.名)
+					}
 				}
 			} else {
 				实参 = append(实参, 零字面("rust", 参.类型))
 			}
+		}
+		if len(p.全局) > 0 {
+			实参 = append([]string{"&mut env"}, 实参...)
 		}
 		结果 := p.规则.结果
 		if rustType(结果) == "" {
@@ -191,10 +208,6 @@ func (r *渲染) 发主程序Rust() {
 				r.行("let _ = r;")
 			}
 		}
-		r.缩--
-		r.行("}")
-	}
-	if len(p.全局) > 0 {
 		r.缩--
 		r.行("}")
 	}
