@@ -1,26 +1,29 @@
 # PROGRESS
 
 ## 状态
-- phase: M0（已完成）→ M1
-- completed: [T-M0-01..04, T-M1-01, T-M1-02, T-M1-03, T-M1-04]
+- phase: M2（已完成）→ M3
+- completed: [T-M0-01..04, T-M1-01..04, T-M2-01, T-M2-02, T-M2-03, T-M2-04]
 - open_blockers: []
-- current_card: M1 门已过 → T-M2-01（名字解析）
+- current_card: M2 门已过 → T-M3-01（高层 IR）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
   - `./serica gate` → 末行 `gate: ALL PASS`（6 项：build/vet/test/consistency/version/nowords）
-  - `./serica test tests/一致性/` → `通过 86 / 运行 86（跳过 20，失败 0）`；全部反例带 `error_code` 且核对通过（ex-029 挂起）
+  - `./serica test tests/一致性/` → `通过 112 / 运行 112（跳过 10，失败 0）`；条目 122（词法 12，语法 75，名字 10，类型 16，语义 9）
   - `./serica test tests/一致性/正例/` → `通过 62 / 运行 62（跳过 0，失败 0）`
-  - `./serica test tests/一致性/反例/` → `通过 40 / 运行 40（跳过 20，失败 0）`
+  - `./serica test tests/一致性/ --layer 名字` → `通过 10 / 运行 10`
+  - `./serica test tests/一致性/ --layer 类型` → `通过 16 / 运行 16`
+  - `./serica arc tests/示例/自动内存.serica` → 打印规则 1/4/5 插入点
+  - `go test ./seed/check/` → PASS（ARC 五条规则 + 弱引用 + 系统段不插）
   - `./serica ast tests/示例/加法.serica` → 打印文章/输入段/规则段/例段/输出段
   - `go test ./seed/parse/ -run TestSection` → PASS（27 段逐一）
   - `git ls-files | grep -E '^(src/|serica$|seed/serica$)'` → 无输出
 
 ## 断点
 - 上一条命令：`./serica gate`
-- 下一条命令：`./serica test tests/一致性/ --layer 名字`
-- 阶段门：M1 → M2 已通过（正例 62/62、反例 60/60 报错、ast 可打印、gate ALL PASS）
-- 成功判据：86 条已开层仍全绿；名字层 4 条给出实测差距清单
+- 下一条命令：`./serica test tests/一致性/ --layer 语义`
+- 阶段门：M2 → M3 已通过（名字 10 / 类型 16 全绿；gate ALL PASS）
+- 成功判据：122 条目 112 运行全绿；语义 10 条仍跳过，随 M3 打开
 
 ## 阻塞
 - 无

@@ -32,6 +32,8 @@ type 环境 struct {
 	泛型   map[string]bool              // 泛型类型参数名
 	泛型约束 map[string]map[string]bool
 	别名   map[string]string
+	弱引用名 map[string]bool
+	已赋值  map[string]bool
 	常量   []string // 类型参数 → 约束集合
 	导入   bool
 	错误   []Error
@@ -42,7 +44,7 @@ func 新环境() *环境 {
 		变量: map[string]string{}, 函数: map[string]string{},
 		记录: map[string]map[string]string{}, 枚举: map[string][]string{},
 		联合: map[string]map[string]string{}, 泛型: map[string]bool{},
-		泛型约束: map[string]map[string]bool{}, 别名: map[string]string{},
+		泛型约束: map[string]map[string]bool{}, 别名: map[string]string{}, 弱引用名: map[string]bool{}, 已赋值: map[string]bool{},
 	}
 }
 
@@ -146,6 +148,9 @@ func (e *环境) 收集(art *parse.Article) {
 			for _, tp := range s.TypeParams {
 				e.泛型[tp] = true
 				e.泛型约束[tp] = map[string]bool{}
+				for _, c := range s.TypeConstraints[tp] {
+					e.泛型约束[tp][c] = true
+				}
 			}
 			for _, p := range s.Params {
 				e.变量[p.Name] = e.归一(p.TypeRef)
