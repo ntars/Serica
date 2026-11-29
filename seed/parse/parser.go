@@ -120,6 +120,11 @@ func (p *Parser) next() lex.Token {
 func (p *Parser) at(t lex.TokenType) bool { return p.current().Type == t }
 
 // atWord 判断当前 token 是否是某段关键字词（词表外的句式词，如「否则」）。
+func (p *Parser) atWordOffset(n int, w string) bool {
+	t := p.peek(n)
+	return t.Type == lex.TOK_标识符 && t.Literal == w
+}
+
 func (p *Parser) atWord(w string) bool {
 	t := p.current()
 	return t.Type == lex.TOK_标识符 && t.Literal == w
@@ -184,7 +189,8 @@ func isSectionKeyword(t lex.TokenType) bool {
 // isNestedContainer 判断某个段能否作为语句嵌在别的容器段里（§1.5.2）。
 func isNestedContainer(t lex.TokenType) bool {
 	switch t {
-	case lex.TOK_循环, lex.TOK_匹配, lex.TOK_尝试, lex.TOK_并行, lex.TOK_系统, lex.TOK_函数, lex.TOK_通用:
+	case lex.TOK_循环, lex.TOK_匹配, lex.TOK_尝试, lex.TOK_并行, lex.TOK_系统,
+		lex.TOK_函数, lex.TOK_通用, lex.TOK_汇编:
 		return true
 	}
 	return false
@@ -361,7 +367,6 @@ func (p *Parser) parseConst() Section {
 			p.skipToSentenceEnd()
 			continue
 		}
-		p.next()
 		if v := p.parseExpr(); v != nil {
 			e.Value = v
 		}
@@ -666,13 +671,17 @@ func (p *Parser) parseTry() Section {
 	for {
 		switch p.current().Type {
 		case lex.TOK_出错:
-			p.next() // 字面量「出错：」自带冒号
+			p.next()       // 字面量「出错：」自带冒号
+			p.inTry = true // 捕获段内遇到「收尾：」仍要交给本函数收束
 			s.Catch = &ErrorSection{Name: "出错", Body: p.parseContainer("出错")}
+			p.inTry = oldTry
 		case lex.TOK_收尾:
 			p.next() // 字面量「收尾：」自带冒号
 			oldF := p.inFinally
 			p.inFinally = true
+			p.inTry = true
 			s.Finally = &FinallySection{Name: "收尾", Body: p.parseContainer("收尾")}
+			p.inTry = oldTry
 			p.inFinally = oldF
 		default:
 			if s.Catch == nil {
@@ -1117,7 +1126,7 @@ func 只含终止句(body []Statement) bool {
 	}
 	for _, st := range body {
 		switch st.(type) {
-		case *ThrowStmt, *ReturnStmt:
+		case *ThrowStmt, *ReturnStmt, *BreakStmt:
 		default:
 			return false
 		}
@@ -1151,6 +1160,12 @@ func (p *Parser) parseBranch(kind string) []Statement {
 			body = append(body, st)
 		}
 		if p.eat(lex.TOK_逗号) {
+			continue
+		}
+		// ：「如果…，甲记为1；乙记为2；否则，…。」——分号把同分支的多条简单句串起来，
+		// 只有当分号后不是「否则」时才是分支内的续句。
+		if p.at(lex.TOK_分号) && !p.atWordOffset(1, "否则") && p.peek(1).Type != lex.TOK_句号 {
+			p.next()
 			continue
 		}
 		break
@@ -1202,7 +1217,6 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 			p.skipToSentenceEnd()
 			return nil, false
 		}
-		p.next()
 		v := p.parseExpr()
 		p.stmtEnd()
 		p.assigned[name] = true
