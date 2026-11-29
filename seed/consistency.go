@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"serica/seed/check"
 	"serica/seed/lex"
 	"serica/seed/parse"
 )
@@ -40,6 +41,8 @@ var 层序 = []string{"词法", "语法", "名字", "类型", "语义"}
 var 层已实现 = map[string]bool{
 	"词法": true,
 	"语法": true,
+	"名字": true,
+	"类型": true,
 }
 
 func cmdTest(args []string) int {
@@ -258,11 +261,25 @@ func 跑一条(dir string, c 用例) (bool, string) {
 
 	// 词法层用例只跑词法；其余层继续跑语法分析（词法已有错时也要收集语法消息，
 	// 否则「函数：f，参数为甲」这类同时含词法/语法缺陷的反例会丢信息）
+	var 文章 *parse.Article
 	if c.Layer != "词法" {
 		p := parse.New(tokens)
-		_, parseErrs := p.Parse()
+		art, parseErrs := p.Parse()
+		文章 = art
 		for _, e := range parseErrs {
 			消息 = append(消息, e.Error())
+		}
+	}
+
+	// 名字层：语法干净才继续（名字分析建立在 AST 之上）
+	if 层已实现[c.Layer] && c.Layer != "词法" && c.Layer != "语法" && 文章 != nil && len(消息) == 0 {
+		for _, e := range check.Names(文章) {
+			消息 = append(消息, e.Error())
+		}
+		if len(消息) == 0 {
+			for _, e := range check.Types(文章) {
+				消息 = append(消息, e.Error())
+			}
 		}
 	}
 

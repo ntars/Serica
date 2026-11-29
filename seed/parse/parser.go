@@ -1545,8 +1545,10 @@ func (p *Parser) parseArgList() []Expr {
 			p.next()
 			continue
 		}
+		标签 := ""
 		if (p.at(lex.TOK_标识符) || p.at(lex.TOK_文本字面量)) && p.peek(1).Type == lex.TOK_冒号 {
 			labeled = true
+			标签 = p.current().Literal
 			p.next() // 字段名
 			p.next() // 冒号
 		}
@@ -1554,6 +1556,9 @@ func (p *Parser) parseArgList() []Expr {
 		if e == nil {
 			p.next()
 			continue
+		}
+		if 标签 != "" && e != nil {
+			e = &LabeledArg{Label: 标签, Value: e}
 		}
 		out = append(out, e)
 		if p.eat(lex.TOK_顿号) || p.eat(lex.TOK_逗号) {
@@ -1587,7 +1592,9 @@ func (p *Parser) parseTypeRef() string {
 			}
 			// 类型参数间的分隔符与约束冒号必须消费，否则循环不前进
 			if p.at(lex.TOK_顿号) || p.at(lex.TOK_逗号) || p.at(lex.TOK_冒号) {
-				inner.WriteString(p.next().Literal)
+				if sep := p.next(); sep.Type == lex.TOK_冒号 {
+					inner.WriteString("：")
+				}
 				continue
 			}
 			before := p.pos
@@ -1628,7 +1635,9 @@ func (p *Parser) parseTypeRef() string {
 				continue
 			}
 			if p.at(lex.TOK_顿号) || p.at(lex.TOK_逗号) || p.at(lex.TOK_冒号) {
-				sb.WriteString(p.next().Literal)
+				if sep := p.next(); sep.Type == lex.TOK_冒号 {
+					sb.WriteString("：")
+				}
 				continue
 			}
 			before := p.pos
