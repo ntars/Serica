@@ -279,6 +279,14 @@ func init() {
 	词表类型 = append(词表类型, TOK_除以)
 	词表词 = append(词表词, "取余")
 	词表类型 = append(词表类型, TOK_取余)
+	词表词 = append(词表词, "负")
+	词表类型 = append(词表类型, TOK_负)
+	词表词 = append(词表词, "取反")
+	词表类型 = append(词表类型, TOK_取反)
+	词表词 = append(词表词, "左移")
+	词表类型 = append(词表类型, TOK_左移)
+	词表词 = append(词表词, "右移")
+	词表类型 = append(词表类型, TOK_右移)
 
 	// 控制（8）— 短词
 	词表词 = append(词表词, "段结束")
