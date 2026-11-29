@@ -721,7 +721,9 @@ func cmdBuild(args []string) {
 			}
 		}
 	}
-	if 目标 != "llvm-ir" {
+	switch 目标 {
+	case "llvm-ir", "go":
+	default:
 		fmt.Printf("目标 %s 尚未实现（M5 起逐目标补齐）\n", 目标)
 		os.Exit(1)
 	}
@@ -735,6 +737,49 @@ func cmdBuild(args []string) {
 			fmt.Printf("%s:%s\n", filepath.Base(文件), e.Error())
 		}
 		os.Exit(1)
+	}
+	if 目标 == "go" {
+		源码, err := emit.EmitGo(根)
+		if err != nil {
+			fmt.Printf("代码生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		if 输出 == "" {
+			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+		}
+		if strings.HasSuffix(输出, ".go") {
+			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写文件失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 Go 源码\n", 输出)
+			return
+		}
+		临时, err := os.MkdirTemp("", "serica-go-")
+		if err != nil {
+			fmt.Printf("建临时目录失败：%v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(临时)
+		源路径 := filepath.Join(临时, "prog.go")
+		if err := os.WriteFile(源路径, []byte(源码), 0o644); err != nil {
+			fmt.Printf("写 Go 源码失败：%v\n", err)
+			os.Exit(1)
+		}
+		go工具, err := exec.LookPath("go")
+		if err != nil {
+			fmt.Println("找不到 go 工具链")
+			os.Exit(1)
+		}
+		命令 := exec.Command(go工具, "build", "-o", 输出, 源路径)
+		命令.Env = append(os.Environ(), "GO111MODULE=off", "GOFLAGS=")
+		命令.Stderr = os.Stderr
+		if err := 命令.Run(); err != nil {
+			fmt.Printf("go build 失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s: 已生成可执行文件（Go）\n", 输出)
+		return
 	}
 	ir, err := emit.Emit(根)
 	if err != nil {

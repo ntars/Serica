@@ -1,10 +1,10 @@
 # PROGRESS
 
 ## 状态
-- phase: M4（已完成）→ M5
-- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04]
+- phase: M5（进行中：Go 目标已完成）
+- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04, T-M5-03]
 - open_blockers: []
-- current_card: M4 门已过 → T-M5-01（四目标发射器）
+- current_card: T-M5-03 完成 → T-M5-02（C 发射器），再 T-M5-01（Rust 发射器）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
@@ -93,3 +93,12 @@
   - `go test ./seed/...` → 全 PASS（emit 3.9s 含 clang 编译）
   - `./serica gate` → 六项 ALL PASS
 - 10 个示例的 `.expected` 已按实跑结果落盘（`tests/示例/*.expected`）：5 / 奇数,偶数 / 优 / 200000 / 9 / 你好。世界 / 55 / 2 / 212 / 55。
+
+## M5 进度：Go 目标（T-M5-03）完成
+- `seed/emit/targets.go`：`.sir` → 与语言无关的三地址指令流（`指令{K,A,B,C,P,T}`），覆盖声明/赋值/文本字面/二元/比较/调用/记录构造/if/loop/match/try/parallel/原子加。
+- `seed/emit/render.go`：Go 渲染器（`渲染Go`），类型映射 `Int64→int64`、`Float64→float64`、`Bool→bool`、`Text→string`、列表 `*LList`、记录 `struct`；每个例段单独 `{ }` 作用域，文本结果用 `rt_print_textln`。
+- `seed/emit/go_runtime.go`：Go 最小运行时（`LList` 指针语义、1 起索引、按码点计长/截取、`rt_panic`）。
+- CLI：`serica build <file> --target go [-o out]`；`-o *.go` 只出源码，否则 `go build` 链成可执行文件。
+- 证据：
+  - 10 个示例 `--target go` 逐个编译运行，与 `tests/示例/*.expected` 逐字节一致（`TestGo目标示例` 亦通过，4.4s）
+  - 与 LLVM 目标输出完全一致 → 跨目标一致性首个对照组成立
