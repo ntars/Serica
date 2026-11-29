@@ -198,9 +198,11 @@ type FuncParam struct {
 type GenericSection struct {
 	Name       string   // 通用：
 	TypeParams []string // 类型参数列表
-	Params     []FuncParam
-	ResultType string // 结果类型（可选）
-	Body       []Statement
+	// TypeConstraints 记录每个类型参数声明的约束词（可比较/可复制/可排序/可哈希）
+	TypeConstraints map[string][]string
+	Params          []FuncParam
+	ResultType      string // 结果类型（可选）
+	Body            []Statement
 }
 
 func (s *GenericSection) SectionKind() string { return "通用" }

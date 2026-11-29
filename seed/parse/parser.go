@@ -827,7 +827,18 @@ func (p *Parser) parseGeneric() Section {
 				tp := p.next().Literal
 				s.TypeParams = append(s.TypeParams, tp)
 				if p.eat(lex.TOK_冒号) {
-					p.parseTypeRef()
+					if s.TypeConstraints == nil {
+						s.TypeConstraints = map[string][]string{}
+					}
+					for {
+						if !isConstraintWord(p.current().Type) {
+							break
+						}
+						s.TypeConstraints[tp] = append(s.TypeConstraints[tp], p.next().Literal)
+						if !p.eat(lex.TOK_顿号) && !p.eat(lex.TOK_逗号) {
+							break
+						}
+					}
 				}
 			} else {
 				p.next()
@@ -1675,6 +1686,15 @@ func isExprWord(t lex.TokenType) bool {
 		lex.TOK_中断, lex.TOK_端口读, lex.TOK_端口写, lex.TOK_内联, lex.TOK_创建线程,
 		lex.TOK_等待线程, lex.TOK_发送, lex.TOK_接收, lex.TOK_公开, lex.TOK_私有,
 		lex.TOK_转换:
+		return true
+	}
+	return false
+}
+
+// isConstraintWord 判断是否是类型参数可用的约束词（§1.8.4）。
+func isConstraintWord(t lex.TokenType) bool {
+	switch t {
+	case lex.TOK_可比较, lex.TOK_可复制, lex.TOK_可排序, lex.TOK_可哈希:
 		return true
 	}
 	return false
