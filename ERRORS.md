@@ -117,3 +117,52 @@
 ## R-SER-53 拼音表缺字退化成 `u<码点>`
 - 现象：`摄氏度`→`she_shi_du` 之前是 `u6444u6c0fu5ea6`，`.sir` 可读性差。
 - 改法：`seed/sir/pinyin.go` 补 30+ 常用字（温/度/华/摄/氏/容/器/首/平/均/…），未收录字仍按确定性退化。
+
+## R-SER-54 `try` 的 `catch`/`finally` 未生成
+- 现象：M4 只发 `try` 的正常路径；`栈.serica` 的 `出错：结果记为0。` 不进 IR。
+- 现状：示例正常路径不抛错，端到端输出正确。真异常跳转需 `setjmp/longjmp` 或 landing pad，排在 M6 运行时一起做（TODO 已记）。
+
+## R-SER-55 设定段被当成函数参数
+- 现象：`文本处理` 的 `设定：结果〈文本〉、位置〈整数〉` 进了 `rule` 的 `(params …)`，例段实参错位，且 `结果` 首赋被当 `let` 遮蔽分支赋值。
+- 改法：`规则` 只把「输入」当参数；`设定` 升成模块级 `(global name Type)`，`rule` 与普通函数都读写同名全局；首赋降为 `(set …)`。
+
+## R-SER-56 二元算子映射被二次覆盖成 `add`
+- 现象：`(binary sub wei 1)` 生成 `add i64 %v0, 1`，斐波那契算成 34、奇偶恒为「奇数」。
+- 原因：`发二元` 末尾用 `map[...][指令]` 做 `band→and` 再映射，未命中返回空串后统一回落 `add`，把 `sub/srem/sdiv` 全部覆盖。
+- 改法：只在命中 `band/bor/bxor` 时替换。
+
+## R-SER-57 字符串全局内容映射存成了名字
+- 现象：`@.s0 = private unnamed_addr constant [1 x i8] c"\00"`，`printf` 打印空串。
+- 原因：`m.串` 是 `内容 → 名`，`尾()` 却用 `m.串[名]` 取值，拿到的是名字本身（空串）。
+- 改法：新增 `串内容 map[名]内容`；全局长度按 `len(s)+1` 写。
+
+## R-SER-58 `@main` 的表达式缓冲没有刷回模块
+- 现象：`call i8* @rule(%xue_sheng* %r24)` 报 `use of undefined value '%r24'`。
+- 原因：`发主函数` 直接写 `m.b`，而 `发表达式` 写的是 `c.出`，两条缓冲互不相通。
+- 改法：每算完一个实参 `m.b.WriteString(c.出.String()); c.出.Reset()`。
+
+## R-SER-59 双分支都返回的 `if` 留下无终结指令的汇合块
+- 现象：clang 报 `expected instruction opcode`，指向函数末尾的 `}`。
+- 改法：`发if` 在两分支都终止时给汇合块写 `unreachable`，并保持 `已终`。
+
+## R-SER-60 空串原子被当成非原子
+- 现象：`(set jie_guo "")` 生成 `store i8* 0`，clang 报 `integer constant must have integer type`。
+- 原因：`发表达式` 先判 `n.Atom != ""`，空串原子的 `Atom` 正好是空串，落进了列表分支。
+- 改法：先判 `n.Str` 再判 `n.Atom`。
+
+## R-SER-61 `Unit` 类型的全局/变量不能分配
+- 现象：`令牌一〈空〉` 生成 `@g_ling_pai_yi = global void zeroinitializer`，clang 报 `void type only allowed for function results`。
+- 改法：`槽类型(t)` 把 `void` 映射成 `i64`，全局声明、load/store、alloca 统一走它。
+
+## R-SER-62 浮点值被重复 `sitofp`
+- 现象：`%d4 = sitofp i64 %t3 to double`，而 `%t3` 本身就是 `double`。
+- 原因：`转` 只看目标类型，不看来源寄存器类型。
+- 改法：`上下文.寄存器` 记录每个 SSA 名的 LLVM 类型（load、二元、调用、文本操作都登记），`转` 命中 `double` 直接返回。
+
+## R-SER-63 `.sir` 校验器不认 `(global …)`
+- 现象：`未知顶层子句「global」`，并且 `set` 在 `let` 之前被判未定义。
+- 改法：`seed/sir/check.go` 顶层白名单加 `global`、重名表加 `global`、`校验函数` 多接一个全局名集合并灌进 `已定义`；`校验体` 的初值集合用全局名副本。
+
+## R-SER-64 例段把期望结果也带进了 IR
+- 现象：`例：数记为7。结论记为「奇数」。` 里 `结论` 也被降级成 `let`，`@main` 拿它当实参。
+- 改法：`例体` 只保留「输入」变量的赋值；期望值留在 `.serica` 与 `.expected` 里由测试比对。
