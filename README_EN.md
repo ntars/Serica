@@ -2,7 +2,7 @@
 
 # Serica
 
-**A Chinese-first general-purpose programming language that is also a multi-source compilation hub: it takes Python / JS / Go / C upstream, produces a human-readable Chinese intermediate representation, and emits to LLVM IR, Rust, C and Go (Go and LLVM IR work today; the C and Rust renderers are written but not yet wired into the CLI).**
+**A Chinese-first general-purpose programming language that is also a multi-source compilation hub: it takes Python / JS / Go / C upstream, produces a human-readable Chinese intermediate representation, and emits to LLVM IR, Rust, C and Go (all four targets are now connected and produce executables).**
 
 > **Repository Description**
 >
@@ -12,11 +12,11 @@
 >
 > `chinese`, `chinese-programming`, `cjk`, `programming-language`, `compiler`, `language-design`, `cross-platform`, `non-english`, `unicode`, `bootstrap`, `self-hosting`, `general-purpose-language`, `systems-programming`, `native-code`, `wasm`, `arm64`, `concurrency`, `monomorphization`, `automatic-reference-counting`, `bare-metal`
 
-![Status](https://img.shields.io/badge/status-M1%20lexer%20%2B%20parser-yellow?style=flat-square)
+![Status](https://img.shields.io/badge/status-M6%20four%20targets-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2B%20MIT-blue?style=flat-square)](./LICENSING.md)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **Current state (must read)**: `0.0.1`. **It compiles to executables, but only some cases pass; of the four emission targets Go and LLVM IR work, C and Rust are not wired up.**
+> **Current state (must read)**: `0.0.1`, **M6**. **All four emission targets are connected and produce executables; some cases still fail to compile.**
 >
 > | Layer | Status |
 > |---|---|
@@ -26,12 +26,16 @@
 > | ④ Type checking | ✅ Implemented (`seed/check/types.go`, 595 lines) + ARC analysis (`arc.go`, 130 lines) |
 > | ⑤ Monomorphisation | 🟡 Partial (generics instantiated in `check`, not a separate pass) |
 > | ⑥ Lowering to `.sir` | ✅ Implemented (`seed/lower`, 837 lines), `.sir` validator 428 lines |
-> | ⑦ Four emitters | 🟡 **Go and LLVM IR work; C and Rust renderers exist but are not wired into `build`** (`seed/emit`, 3161 lines) |
-> | ⑧ Target compilation | 🟡 `build` invokes external toolchains and produces runnable executables (Arm64 Mach-O verified) |
+> | ⑦ Four emitters | ✅ **All four connected** (`seed/emit`, 4336 lines): LLVM IR / Go / C / Rust |
+> | ⑧ Target compilation | ✅ `build` invokes downstream toolchains and produces executables (Arm64 Mach-O verified) |
+> | ⑨ Runtime | 🟡 Generational GC, M:N coroutine scheduling, exceptions and Result (`seed/rt`, stress tests pass) |
+> | ⑩ Source conversion | 🟡 Python → Serica (`seed/convert/python.go`, 914 lines) |
 >
-> **Conformance suite, measured**: `serica test tests/一致性` → **122 items (lexer 12 / parser 75 / names 10 / types 16 / semantics 9), 112 passed / 112 run, 10 skipped, 0 failed**, plus 1 pending (`err-029`, comment-period conflict inside the specification, awaiting a human decision).
+> **Code size**: **13680 lines** of Go under `seed/` (including 17 `func Test`), plus `seed/rt/runtime_c.txt`, a 369-line C runtime template.
 >
-> **Per-target, measured on 50 positive cases**: `--target go` → **43 pass / 18 fail**; `--target llvm-ir` → **36 pass / 25 fail**; `--target c` / `--target rust` → **report "not implemented" immediately**.
+> **Conformance suite, measured**: `serica test tests/一致性` → **122 items (lexer 12 / parser 75 / names 10 / types 16 / semantics 9), 112 passed / 112 run, 10 skipped, 0 failed**, plus 1 pending (`err-029`, comment-period conflict inside the specification).
+>
+> **Per-target, measured on 62 positive cases (a target only counts as passing if it produces a runnable executable)**: `--target llvm-ir` → **41 pass / 21 fail**; `--target c` → **34 / 28**; `--target rust` → **26 / 36**; `--target go` → **27 / 35**. All four targets produce executables (Arm64 Mach-O, ~2.4 MB each).
 >
 > **Still shells**: `run` (M6), `fmt` / `doc` / `pack` / `lsp` (M5) — all return "not implemented" and produce no artifacts. `ir` prints `.sir`; `build` works.
 
@@ -128,8 +132,7 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 | Limitation | Impact | Workaround |
 |---|---|---|
-| **C and Rust targets not wired up** | `build --target c` / `--target rust` report not implemented; the renderers exist in `seed/emit/render.go` but are not connected to the CLI | Use `--target go` or `--target llvm-ir` for now |
-| **Half the positive cases do not compile** | Of 50 positive cases, Go passes 43 / fails 18, LLVM IR passes 36 / fails 25 | Failures cluster into missing external facilities (threads, channels, memory, asm blocks) and "module has no `rule` function"; being filled in case by case |
+| **Roughly a third of positive cases do not compile** | Of 62 positive cases: LLVM IR 41 / 21, C 34 / 28, Rust 26 / 36, Go 27 / 35 | Failures cluster into missing external facilities (threads, channels, memory, asm blocks) and "module has no `rule` function"; being filled in case by case |
 | **`run` / `fmt` / `doc` / `pack` / `lsp` are still shells** | Cannot run directly, no formatting, no doc generation, no package management | Use `build` and run the artifact manually |
 | **Consistency suite total has been restated twice** | Declared 120 → corrected 106 → measured **122** (lexer 12 / parser 75 / names 10 / types 16 / semantics 9) | Unified to the value measured by `serica test`, see [ERRORS.md](./ERRORS.md) |
 | **Negative case `err-029` suspended** | §1.4.5 requires no full stop in comments while §1.19#29 requires one; positive case `全词.serica:41,44` contradicts it | Suspended pending a human ruling |
@@ -700,11 +703,11 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 
 | Target | Status |
 |---|---|
-| LLVM IR → x86_64 / arm64 | 🟡 Works (`--target llvm-ir` invokes `llc` and produces an Arm64 Mach-O; 36 of 50 positive cases pass) |
+| LLVM IR → x86_64 / arm64 | ✅ Works (41 of 62 positive cases pass) |
 | LLVM IR → wasm | ❌ Unverified |
-| Go source | ✅ Works (43 of 50 positive cases pass) |
-| C source | 🟡 Renderer written (`seed/emit/render.go`), not connected to the CLI |
-| Rust source | 🟡 Renderer written (`seed/emit/render.go`), not connected to the CLI |
+| C source | ✅ Works (34 of 62 positive cases pass) |
+| Rust source | ✅ Works (26 of 62 positive cases pass) |
+| Go source | ✅ Works (27 of 62 positive cases pass) |
 
 ### 14.3 Go versions
 
@@ -929,11 +932,14 @@ See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("no 
 
 | Document | Content |
 |---|---|
-| [spec/SERICA_LANG_SPEC.md](spec/SERICA_LANG_SPEC.md) | Language spec (single source of truth is the external manual) |
-| [docs/design/ARCHITECTURE.md](docs/design/ARCHITECTURE.md) | Architecture design |
+| [spec/决策/D-0001.md](spec/决策/D-0001.md) | Architecture decision record D-0001 |
 | [CHANGELOG.md](./CHANGELOG.md) | Spec version history |
 | [ERRORS.md](./ERRORS.md) | Error and correction log |
 | [PROGRESS.md](./PROGRESS.md) | Progress |
 | [TODO.md](./TODO.md) | To-do |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | Contributing guide |
+| [SECURITY.md](./SECURITY.md) | Security policy |
+| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | Code of conduct |
 | [LICENSING.md](./LICENSING.md) | Licence layering and per-path routing |
-| [NOTICE](./NOTICE) | Third-party dependencies (⚠️ pending sync to v3) |
+| [NOTICE](./NOTICE) | Third-party dependencies and copyright boundaries |
+| [README.md](./README.md) | 简体中文版 |

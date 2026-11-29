@@ -2,7 +2,7 @@
 
 # 行简 Serica
 
-**一门全中文的通用编程语言，同时是一个多源语言编译枢纽：上游接受 Python / JS / Go / C，中间是全中文可读的规范表示，下游发射到 LLVM IR、Rust、C 与 Go（当前 Go 与 LLVM IR 已通，C / Rust 渲染器已写但未接入命令行）。**
+**一门全中文的通用编程语言，同时是一个多源语言编译枢纽：上游接受 Python / JS / Go / C，中间是全中文可读的规范表示，下游发射到 LLVM IR、Rust、C 与 Go（四个目标现已全部接通，均能产出可执行文件）。**
 
 > **仓库描述 / Description**
 >
@@ -12,11 +12,11 @@
 >
 > `chinese`、`chinese-programming`、`cjk`、`programming-language`、`compiler`、`language-design`、`cross-platform`、`non-english`、`unicode`、`bootstrap`、`self-hosting`、`general-purpose-language`、`systems-programming`、`native-code`、`wasm`、`arm64`、`concurrency`、`monomorphization`、`automatic-reference-counting`、`bare-metal`
 
-![Status](https://img.shields.io/badge/status-M1%20lexer%20%2B%20parser-yellow?style=flat-square)
+![Status](https://img.shields.io/badge/status-M6%20four%20targets-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2B%20MIT-blue?style=flat-square)](./LICENSING.md)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **当前状态（必须读）**：`0.0.1`。**能编译出可执行文件，但只有部分用例通过；四个发射目标中 Go 与 LLVM IR 已通，C 与 Rust 未接通。**
+> **当前状态（必须读）**：`0.0.1`，**M6**。**四个发射目标全部接通，都能产出可执行文件；但部分用例仍编译失败。**
 >
 > | 层 | 状态 |
 > |---|---|
@@ -26,12 +26,16 @@
 > | ④ 类型检查 | ✅ 已实现（`seed/check/types.go`，595 行）+ ARC 分析（`arc.go`，130 行） |
 > | ⑤ 单态化 | 🟡 部分（泛型走 `check` 层实例化，未独立成遍） |
 > | ⑥ 降级到 `.sir` | ✅ 已实现（`seed/lower`，837 行），`.sir` 校验器 428 行 |
-> | ⑦ 四发射器 | 🟡 **Go 与 LLVM IR 已通，C 与 Rust 渲染器已写但未接入 `build`**（`seed/emit`，3161 行） |
-> | ⑧ 目标编译 | 🟡 `build` 会调外部工具链产出可执行文件（Arm64 Mach-O 实测可运行） |
+> | ⑦ 四发射器 | ✅ **四目标全部接通**（`seed/emit`，4336 行）：LLVM IR / Go / C / Rust |
+> | ⑧ 目标编译 | ✅ `build` 调下游工具链产出可执行文件（Arm64 Mach-O 实测可运行） |
+> | ⑨ 运行时 | 🟡 分代 GC、M:N 协程调度、异常与 Result（`seed/rt`，压力测试通过） |
+> | ⑩ 源语言转换 | 🟡 Python → Serica（`seed/convert/python.go`，914 行） |
+>
+> **代码规模**：`seed/` 全部 **13680 行** Go（含 17 个 `func Test`），另 `seed/rt/runtime_c.txt` 369 行 C 运行时模板。
 >
 > **一致性套件实测**：`serica test tests/一致性` → **条目 122（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9），通过 112 / 运行 112，跳过 10，失败 0**，另挂起 1 条（`err-029` 注释句号，规格内部冲突，待人决）。
 >
-> **逐目标实测（50 个正例）**：`--target go` → **43 成功 / 18 失败**；`--target llvm-ir` → **36 成功 / 25 失败**；`--target c` / `--target rust` → **直接报「尚未实现」**。
+> **逐目标实测（62 个正例，各自产出可执行文件才算通过）**：`--target llvm-ir` → **41 成功 / 21 失败**；`--target c` → **34 / 28**；`--target rust` → **26 / 36**；`--target go` → **27 / 35**。四个目标都能产出可执行文件（Arm64 Mach-O，2.4 MB 级）。
 >
 > **仍是空壳的子命令**：`run`（M6）、`fmt` / `doc` / `pack` / `lsp`（M5）——全部返回「尚未实现」提示，不产生任何产物。`ir` 会打印 `.sir`，`build` 可用。
 
@@ -128,8 +132,7 @@
 
 | 局限 | 影响范围 | 规避方式 |
 |---|---|---|
-| **C 与 Rust 目标未接通** | `build --target c` / `--target rust` 直接报未实现；渲染器代码在 `seed/emit/render.go`，但未接入 CLI | 当前只用 `--target go` 或 `--target llvm-ir` |
-| **半数正例编译不过** | 50 个正例里 go 目标 43 过 / 18 挂，llvm-ir 目标 36 过 / 25 挂 | 失败多为外部设施（线程、通道、内存、汇编块）与「模块里没有 `rule`」两类，逐条补齐中 |
+| **约三分之一正例编译不过** | 62 个正例：llvm-ir 41 过 / 21 挂，C 34 / 28，Rust 26 / 36，Go 27 / 35 | 失败多为外部设施（线程、通道、内存、汇编块）与「模块里没有 `rule`」两类，逐条补齐中 |
 | **`run` / `fmt` / `doc` / `pack` / `lsp` 仍是空壳** | 无法直接运行、无格式化、无文档生成、无包管理 | 用 `build` 出产物再手工执行 |
 | **一致性套件 total 口径改过两次** | 原声明 120 → 更正 106 → 实测 **122**（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9） | 已按 `serica test` 实测值统一，见 [ERRORS.md](./ERRORS.md) |
 | **反例 `err-029` 挂起** | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 已挂起待裁决，不改规格也不改测试 |
@@ -690,11 +693,11 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 
 | 目标 | 状态 |
 |---|---|
-| LLVM IR → x86_64 / arm64 | 🟡 已通（`--target llvm-ir` 调 `llc` 产出 Arm64 Mach-O，50 正例 36 过） |
+| LLVM IR → x86_64 / arm64 | ✅ 已通（62 正例 41 过） |
 | LLVM IR → wasm | ❌ 未验证 |
-| Go 源码 | ✅ 已通（50 正例 43 过） |
-| C 源码 | 🟡 渲染器已写（`seed/emit/render.go`），CLI 未接入 |
-| Rust 源码 | 🟡 渲染器已写（`seed/emit/render.go`），CLI 未接入 |
+| C 源码 | ✅ 已通（62 正例 34 过） |
+| Rust 源码 | ✅ 已通（62 正例 26 过） |
+| Go 源码 | ✅ 已通（62 正例 27 过） |
 
 ### 14.3 Go 版本
 
@@ -919,12 +922,15 @@ Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT 
 
 | 文档 | 内容 |
 |---|---|
-| [spec/SERICA_LANG_SPEC.md](spec/SERICA_LANG_SPEC.md) | 语言规格（唯一真源在仓库外开发手册） |
-| [docs/design/ARCHITECTURE.md](docs/design/ARCHITECTURE.md) | 架构设计 |
+| [spec/决策/D-0001.md](spec/决策/D-0001.md) | 架构决策记录 D-0001 |
 | [CHANGELOG.md](./CHANGELOG.md) | 规格版本更新记录 |
 | [ERRORS.md](./ERRORS.md) | 错误与更正留痕 |
 | [PROGRESS.md](./PROGRESS.md) | 进度 |
 | [TODO.md](./TODO.md) | 待办 |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | 参与贡献 |
+| [SECURITY.md](./SECURITY.md) | 安全策略 |
+| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 行为准则 |
 | [LICENSING.md](./LICENSING.md) | 许可分层与逐路径路由 |
-| [NOTICE](./NOTICE) | 第三方依赖（⚠️ 待同步到 v3） |
+| [NOTICE](./NOTICE) | 第三方依赖与版权边界 |
+| [README_EN.md](./README_EN.md) | English version |
 
