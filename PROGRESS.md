@@ -1,10 +1,10 @@
 # PROGRESS
 
 ## 状态
-- phase: M5（已完成）→ M6
-- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04, T-M5-01..03]
+- phase: M6（已完成）→ M7
+- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04, T-M5-01..03, T-M6-01..03]
 - open_blockers: []
-- current_card: M5 门已过 → T-M6-01（运行时：GC 与分配器）
+- current_card: M6 门已过 → T-M7-01（Python 前端）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
@@ -114,3 +114,13 @@
   - `go test ./seed/...` 全 PASS（含 `TestC目标示例`/`TestRust目标示例`/`TestGo目标示例`）
   - `./serica gate` 六项 ALL PASS；`./serica test tests/一致性/` 通过 112/112
 - Rust 目标设计要点：全局变量收进 `#[derive(Default)] struct Env`，每个函数首参加 `env: &mut Env`，`main` 里 `let mut env = Env::default()`；列表用 `Rc<RefCell<Vec<i64>>>` 保证记录按值传递后仍共享同一份数据；非 Copy 类型取值补 `.clone()`；实参一律 `.clone()` 避免移动语义搬走调用方的值。
+
+## M6 完成：运行时（GC / 协程 / 异常与 Result）
+- T-M6-01 GC（`seed/rt/runtime_c.txt` 末尾 GC 段）：幼代/老代两段堆、标记-清除、`serica_gc_promote` 晋升、`serica_gc_alloc/addref/root_push/root_pop/collect/live_bytes/allocs/collections/promoted/roots`。
+  - 证据：`tests/运行时/gc_压力.c` 跑 20 万轮、22.5 万次分配、40 次回收 → 存活 4352 字节、峰值 4352、晋升 72；无根回收后 `live == 0`（零泄漏）。
+  - 测试：`go test ./seed/rt/ -run TestGC压力` 通过（clang 编译 runtime.inc + 夹具）。
+- T-M6-02 协程（`seed/rt/coroutine.go`）：M:N 调度器（M 工作线程 + 就绪队列），`新调度器/投递/等待/停止/已执行`，`基准切换`。
+  - 证据：100 万协程投递 4 线程执行 112ms，单次≈112ns；`基准切换(200000)` ≈ 79ns，均远低于 1μs 验收线。
+- T-M6-03 异常与 Result（`runtime_c.txt` 异常段）：`SericaTry` + `SERICA_TRY` 宏（setjmp 必须在调用方帧，否则 longjmp 跳死帧）、`serica_throw/try_pop/current_error`；`SericaResult`（ok/值/错误 + is_ok/value/error）。
+  - 证据：`tests/运行时/异常_压力.c` 三层嵌套 try：中层接住→外层接住，层数=110；栈展开后错误文本为「外层错误」；未捕获异常退出码 70；Result 成功/失败两路断言通过。
+- M6 门（G6 内存与并发）：`go test ./seed/rt/` 全 PASS（GC 压力、百万协程、切换基准、异常运行时），`./serica gate` ALL PASS。
