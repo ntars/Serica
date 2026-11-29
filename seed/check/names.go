@@ -1,0 +1,403 @@
+// Package check 做名字解析与类型校验（手册 §1.9 / §1.8）。
+//
+// 分层纪律（R-SER-11）：本包只看 AST，不碰源码文本，也不产生 token。
+package check
+
+import (
+	"fmt"
+	"strings"
+
+	"serica/seed/diag"
+	"serica/seed/lex"
+	"serica/seed/parse"
+)
+
+// Error 是名字/类型层的诊断。位置信息尚未进 AST，行号列号记 0（见 ERRORS R-SER-38）。
+type Error struct {
+	Line    int
+	Column  int
+	Message string
+}
+
+// Code 返回错误码。
+func (e Error) Code() string {
+	if c := diag.Lookup(e.Message); c != "" {
+		return c
+	}
+	return "E9xxx"
+}
+
+func (e Error) Error() string {
+	return fmt.Sprintf("文件:%d:%d [%s] %s", e.Line, e.Column, e.Code(), e.Message)
+}
+
+// 内置名 与词法层的内置名表同源。
+var 内置名 = map[string]bool{}
+
+func init() {
+	for _, n := range lex.BuiltinNames() {
+		内置名[n] = true
+	}
+	for _, n := range lex.WordList() {
+		词表词[n] = true
+	}
+}
+
+// 词表词 只允许作引用（如 列表、截取、申请内存），不能作声明名。
+var 词表词 = map[string]bool{}
+
+// 成员名 是所有枚举/联合/可选/成败的成员名，允许在匹配与构造里裸用。
+var 成员名 = map[string]bool{}
+
+// 内置成员名：可选/成败 这类带标签容器的成员，名字层无法区分容器类型，交给类型层判定
+var 内置成员名 = map[string]bool{"值": true, "有值": true, "成功": true, "失败": true, "错误": true, "载荷": true}
+
+// 名表 是名字解析过程的状态。
+type 名表 struct {
+	篇级  map[string]bool
+	字段  map[string]bool // 全篇记录字段名的并集（字段不存在 → E3009）
+	有导入 bool
+	错误  []Error
+}
+
+func 新名表() *名表 { return &名表{篇级: map[string]bool{}, 字段: map[string]bool{}} }
+
+func (t *名表) 报(格式 string, 参数 ...any) {
+	t.错误 = append(t.错误, Error{Message: fmt.Sprintf(格式, 参数...)})
+}
+
+// Names 做两遍名字解析：先收集全篇篇级名，再逐段检查引用（§1.9.5）。
+func Names(art *parse.Article) []Error {
+	t := 新名表()
+	t.收集(art)
+	t.检查(art)
+	return t.错误
+}
+
+// 收集 第一遍：篇级名字、记录字段、枚举成员、参数与遮蔽。
+func (t *名表) 收集(art *parse.Article) {
+	for _, sec := range art.Sections {
+		switch s := sec.(type) {
+		case *parse.ImportSection:
+			t.有导入 = true
+		case *parse.ConstSection:
+			for _, e := range s.Entries {
+				t.登记篇级(e.Name, "常数")
+			}
+		case *parse.TypeSection:
+			for _, e := range s.Entries {
+				t.登记篇级(e.Name, "类型")
+			}
+		case *parse.RecordSection:
+			for _, e := range s.Entries {
+				t.登记篇级(e.Name, "记录")
+				字段 := map[string]bool{}
+				for _, f := range e.Fields {
+					if 字段[f.Name] {
+						t.报("名字重复：记录「%s」的字段「%s」重复声明（§1.9.2）", e.Name, f.Name)
+					}
+					字段[f.Name] = true
+					t.字段[f.Name] = true
+					if 内置名[f.Name] {
+						t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", f.Name)
+					}
+				}
+			}
+		case *parse.EnumSection:
+			if len(s.Entries) > 0 {
+				t.登记篇级(s.Entries[0].Name, "枚举")
+			}
+			成员 := map[string]bool{}
+			for i, e := range s.Entries {
+				if e.Name == s.Name || i == 0 {
+					continue
+				}
+				if 成员[e.Name] {
+					t.报("枚举成员重复：「%s」（§1.5.5 枚举成员不得重名）", e.Name)
+				}
+				if 内置名[e.Name] {
+					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", e.Name)
+				}
+				成员[e.Name] = true
+				成员名[e.Name] = true
+			}
+		case *parse.UnionSection:
+			if len(s.Entries) > 0 {
+				t.登记篇级(s.Entries[0].Name, "联合")
+			}
+			成员 := map[string]bool{}
+			for i, e := range s.Entries {
+				if e.Name == s.Name || i == 0 {
+					continue
+				}
+				if 成员[e.Name] {
+					t.报("名字重复：联合「%s」的成员「%s」重复声明（§1.9.2）", 段显示名(s.Name, s.Entries), e.Name)
+				}
+				if 内置名[e.Name] {
+					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", e.Name)
+				}
+				成员[e.Name] = true
+				成员名[e.Name] = true
+			}
+		case *parse.InputSection:
+			for _, p := range s.Params {
+				t.登记篇级(p.Name, "输入")
+			}
+		case *parse.SetSection:
+			for _, e := range s.Entries {
+				t.登记篇级(e.Name, "设定")
+			}
+		case *parse.ExportSection:
+			for _, n := range s.Names {
+				if 内置名[n] {
+					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", n)
+				}
+			}
+		case *parse.LockSection:
+			for _, n := range s.Names {
+				t.登记篇级(n, "锁")
+			}
+		case *parse.ThreadSection:
+			t.登记篇级(s.Name, "线程")
+		case *parse.ChannelSection:
+			t.登记篇级(s.Name, "通道")
+		case *parse.FunctionSection:
+			t.登记篇级(s.Name, "函数")
+			t.收集参数(s.Name, s.Params)
+		case *parse.GenericSection:
+			t.登记篇级(s.Name, "通用")
+			for _, p := range s.TypeParams {
+				if 内置名[p] {
+					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", p)
+				}
+			}
+			t.收集参数(s.Name, s.Params)
+		}
+	}
+}
+
+func (t *名表) 收集参数(段名 string, 参数 []parse.FuncParam) {
+	见 := map[string]bool{}
+	for _, p := range 参数 {
+		if 见[p.Name] {
+			t.报("名字重复：%s 的参数「%s」重复声明（§1.9.2）", 段名, p.Name)
+		}
+		见[p.Name] = true
+		if 内置名[p.Name] {
+			t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", p.Name)
+		}
+		if t.篇级[p.Name] {
+			t.报("禁止遮蔽：参数「%s」与篇级名同名（§1.9.2 遮蔽）", p.Name)
+		}
+	}
+}
+
+// 段显示名 在段的 Name 为空时用首条目名（联合/枚举段的类型名可能落在条目里）。
+func 段显示名(名 string, 条目 []parse.UnionEntry) string {
+	if len(条目) > 0 {
+		return 条目[0].Name
+	}
+	if 名 != "" {
+		return 名
+	}
+	return "联合段"
+}
+
+func (t *名表) 登记篇级(名, 类 string) {
+	if 名 == "" {
+		return
+	}
+	if 内置名[名] {
+		t.报("内置名不可重定义：「%s」是内置名/词表词，不能作%s名（E3001 / §1.9.6）", 名, 类)
+		return
+	}
+	if t.篇级[名] {
+		t.报("名字重复：篇级名「%s」重复声明（§1.9.2）", 名)
+		return
+	}
+	t.篇级[名] = true
+}
+
+// 检查 第二遍：段体内的引用与局部名。
+func (t *名表) 检查(art *parse.Article) {
+	for _, sec := range art.Sections {
+		t.检查段(sec)
+	}
+}
+
+func (t *名表) 检查段(sec parse.Section) {
+	switch s := sec.(type) {
+	case *parse.FunctionSection:
+		t.检查体(s.Name, s.Params, s.Body)
+	case *parse.GenericSection:
+		t.检查体(s.Name, s.Params, s.Body)
+	case *parse.RuleSection:
+		t.检查体(s.Name, nil, s.Body)
+	case *parse.ExampleSection:
+		t.检查体(s.Name, nil, s.Body)
+	case *parse.LoopSection:
+		if s.Condition != nil {
+			t.检查项(s.Condition, map[string]bool{})
+		}
+		t.检查体(s.Name, nil, s.Body)
+	case *parse.MatchSection:
+		if s.Subject != nil {
+			t.检查项(s.Subject, map[string]bool{})
+		}
+		局部 := map[string]bool{}
+		for _, c := range s.Cases {
+			for _, st := range c.Body {
+				t.检查语句(st, 局部, nil, s.Name)
+			}
+		}
+		if s.Fallback != nil {
+			for _, st := range s.Fallback.Body {
+				t.检查语句(st, 局部, nil, s.Name)
+			}
+		}
+	case *parse.TrySection:
+		t.检查体(s.Name, nil, s.Body)
+		if s.Catch != nil {
+			t.检查体(s.Catch.Name, nil, s.Catch.Body)
+		}
+		if s.Finally != nil {
+			t.检查体(s.Finally.Name, nil, s.Finally.Body)
+		}
+	case *parse.ParallelSection:
+		t.检查体(s.Name, nil, s.Body)
+	case *parse.SystemSection:
+		t.检查体(s.Name, nil, s.Body)
+	case *parse.ThreadSection:
+		t.检查体(s.Name, nil, s.Body)
+	}
+}
+
+func (t *名表) 检查体(段名 string, 参数 []parse.FuncParam, 体 []parse.Statement) {
+	局部 := map[string]bool{}
+	for _, p := range 参数 {
+		局部[p.Name] = true
+	}
+	for _, st := range 体 {
+		t.检查语句(st, 局部, 参数, 段名)
+	}
+}
+
+func (t *名表) 检查语句(st parse.Statement, 局部 map[string]bool, 参数 []parse.FuncParam, 段名 string) {
+	switch s := st.(type) {
+	case *parse.AssignStmt:
+		for _, p := range 参数 {
+			if p.Name == s.Target {
+				t.报("禁止遮蔽：%s 内的「%s」与参数同名（§1.9.2 遮蔽）", 段名, s.Target)
+			}
+		}
+		if 内置名[s.Target] {
+			t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", s.Target)
+		}
+		if s.Index != nil {
+			t.检查项(s.Index, 局部)
+		}
+		t.检查项(s.Value, 局部)
+		局部[s.Target] = true
+	case *parse.IfStmt:
+		t.检查项(s.Condition, 局部)
+		for _, b := range s.ThenBody {
+			t.检查语句(b, 局部, 参数, 段名)
+		}
+		for _, b := range s.ElseBody {
+			t.检查语句(b, 局部, 参数, 段名)
+		}
+	case *parse.LoopStmt:
+		for _, b := range s.Body {
+			t.检查语句(b, 局部, 参数, 段名)
+		}
+	case *parse.ReturnStmt:
+		if s.Value != nil {
+			t.检查项(s.Value, 局部)
+		}
+	case *parse.ThrowStmt:
+		t.检查项(s.Value, 局部)
+	case *parse.PrintStmt:
+		for _, v := range s.Values {
+			t.检查项(v, 局部)
+		}
+	case *parse.CallStmt:
+		t.检查调用(s.Name, s.Args, 局部)
+	case *parse.ChannelStmt:
+		if s.Value != nil {
+			t.检查项(s.Value, 局部)
+		}
+	case *parse.AtomicStmt:
+		t.检查项(s.Val, 局部)
+	case *parse.SectionStmt:
+		t.检查段(s.Section)
+	}
+}
+
+// 基名 去掉类型实参后缀：「列表〈整数〉」→「列表」。
+func 基名(名 string) string {
+	if i := strings.Index(名, "〈"); i >= 0 {
+		return 名[:i]
+	}
+	return 名
+}
+
+func (t *名表) 检查调用(名 string, 实参 []parse.Expr, 局部 map[string]bool) {
+	名 = 基名(名)
+	if !t.已定义(名, 局部) && !内置名[名] && !词表词[名] && !成员名[名] {
+		if t.有导入 {
+			t.报("跨篇引用必须写「《篇名》的」前缀：「%s」不在本篇（§1.9.3）", 名)
+			return
+		}
+		t.报("名字未定义：「%s」没有在篇级、参数或本段「记为」中出现过（§1.9）", 名)
+	}
+	for _, a := range 实参 {
+		t.检查项(a, 局部)
+	}
+}
+
+func (t *名表) 已定义(名 string, 局部 map[string]bool) bool {
+	return 局部[名] || t.篇级[名]
+}
+
+func (t *名表) 检查项(e parse.Expr, 局部 map[string]bool) {
+	switch x := e.(type) {
+	case nil:
+		return
+	case *parse.IdentRef:
+		if !t.已定义(x.Name, 局部) && !内置名[x.Name] && !词表词[x.Name] && !成员名[x.Name] {
+			t.报("名字未定义：「%s」没有在篇级、参数或本段「记为」中出现过（§1.9）", x.Name)
+		}
+	case *parse.CallExpr:
+		t.检查调用(x.Name, x.Args, 局部)
+	case *parse.EnumMemberExpr:
+		return
+	case *parse.BinaryExpr:
+		t.检查项(x.Left, 局部)
+		t.检查项(x.Right, 局部)
+	case *parse.UnaryExpr:
+		t.检查项(x.Operand, 局部)
+	case *parse.ParenExpr:
+		t.检查项(x.Inner, 局部)
+	case *parse.CastExpr:
+		t.检查项(x.Value, 局部)
+	case *parse.IndexExpr:
+		t.检查项(x.Target, 局部)
+		t.检查项(x.Index, 局部)
+	case *parse.FieldExpr:
+		t.检查项(x.Target, 局部)
+		if !t.字段[x.Field] && !成员名[x.Field] && !内置成员名[x.Field] {
+			t.报("字段不存在：「%s」不是任何记录的字段（§1.8.2 记录）", x.Field)
+		}
+	case *parse.CollectionExpr:
+		t.检查项(x.Target, 局部)
+		for _, a := range x.Args {
+			t.检查项(a, 局部)
+		}
+	case *parse.AllocExpr:
+		if x.Size != nil {
+			t.检查项(x.Size, 局部)
+		}
+	case *parse.ArrayLit:
+		t.检查项(x.Len, 局部)
+	}
+}

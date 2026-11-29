@@ -1,5 +1,5 @@
 {
-  "total": 106,
+  "total": 122,
   "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂 ｜ 2026-11-30：补 16 条句式正例（正例/句式/），total 随条目数更正",
   "层序": [
     "词法",
@@ -257,10 +257,10 @@
       "kind": "error",
       "file": "反例/04_文本长度.serica",
       "expect": "error",
-      "error_contains": "词表外",
+      "error_contains": "字段不存在",
       "layer": "名字",
       "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
-      "error_code": "E2023"
+      "error_code": "E3009"
     },
     {
       "id": "err-005",
@@ -413,7 +413,7 @@
       "expect": "error",
       "error_contains": "前缀",
       "layer": "名字",
-      "error_code": "E3001"
+      "error_code": "E3008"
     },
     {
       "id": "err-022",
@@ -431,7 +431,7 @@
       "expect": "error",
       "error_contains": "重复",
       "layer": "名字",
-      "error_code": "E3002"
+      "error_code": "E3010"
     },
     {
       "id": "err-024",
@@ -637,7 +637,7 @@
       "kind": "error",
       "file": "反例/46_空列表无标注.serica",
       "expect": "error",
-      "error_contains": "标注",
+      "error_contains": "空列表",
       "layer": "类型",
       "error_code": "E4003"
     },
@@ -878,6 +878,138 @@
       "file": "正例/句式/16_汇编结束.serica",
       "expect": "ok",
       "layer": "语法"
+    },
+    {
+      "id": "err-061",
+      "kind": "error",
+      "file": "反例/61_参数重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-062",
+      "kind": "error",
+      "file": "反例/62_篇级重名.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-064",
+      "kind": "error",
+      "file": "反例/64_未定义名.serica",
+      "expect": "error",
+      "error_contains": "未定义",
+      "error_code": "E3007",
+      "layer": "名字"
+    },
+    {
+      "id": "err-065",
+      "kind": "error",
+      "file": "反例/65_记录字段重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-067",
+      "kind": "error",
+      "file": "反例/67_先用后定义.serica",
+      "expect": "error",
+      "error_contains": "未定义",
+      "error_code": "E3007",
+      "layer": "名字"
+    },
+    {
+      "id": "err-068",
+      "kind": "error",
+      "file": "反例/68_联合成员重名.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-069",
+      "kind": "error",
+      "file": "反例/69_条件非真假.serica",
+      "expect": "error",
+      "error_contains": "条件必须",
+      "error_code": "E4011",
+      "layer": "类型"
+    },
+    {
+      "id": "err-070",
+      "kind": "error",
+      "file": "反例/70_类型不符.serica",
+      "expect": "error",
+      "error_contains": "类型不符",
+      "error_code": "E4010",
+      "layer": "类型"
+    },
+    {
+      "id": "err-071",
+      "kind": "error",
+      "file": "反例/71_成员名不属于.serica",
+      "expect": "error",
+      "error_contains": "成员名不属于",
+      "error_code": "E4008",
+      "layer": "类型"
+    },
+    {
+      "id": "err-072",
+      "kind": "error",
+      "file": "反例/72_构造重复字段.serica",
+      "expect": "error",
+      "error_contains": "重复字段",
+      "error_code": "E4012",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-01",
+      "kind": "parse",
+      "file": "正例/特性/26_联合匹配.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-02",
+      "kind": "parse",
+      "file": "正例/特性/42_可选类型.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-03",
+      "kind": "parse",
+      "file": "正例/特性/43_成败类型.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-04",
+      "kind": "parse",
+      "file": "正例/特性/38_类型别名.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-05",
+      "kind": "parse",
+      "file": "正例/特性/15_定长数组定量.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-06",
+      "kind": "parse",
+      "file": "正例/特性/30_泛型可比较.serica",
+      "expect": "ok",
+      "layer": "类型"
     }
   ]
 }

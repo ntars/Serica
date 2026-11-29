@@ -23,6 +23,8 @@ func init() {
 	// 赋值比较逻辑算术（16）— 长词优先
 	词表词 = append(词表词, "不大于")
 	词表类型 = append(词表类型, TOK_不大于)
+	词表词 = append(词表词, "不小于")
+	词表类型 = append(词表类型, TOK_不小于)
 	词表词 = append(词表词, "不等于")
 	词表类型 = append(词表类型, TOK_不等于)
 	词表词 = append(词表词, "并且")
@@ -519,6 +521,20 @@ func (l *Lexer) matchWord() (*Token, bool) {
 		}
 	}
 	return nil, false
+}
+
+// WordList 返回词表词副本，供名字层区分「词表词引用」与「未定义名」。
+func WordList() []string {
+	out := make([]string, len(词表词))
+	copy(out, 词表词)
+	return out
+}
+
+// BuiltinNames 返回内置名表（§1.4.1）副本，供名字层查重。
+func BuiltinNames() []string {
+	out := make([]string, len(内置名表))
+	copy(out, 内置名表)
+	return out
 }
 
 // 辅助：匹配内置名表中的最长命中（最多 8 个字符）
