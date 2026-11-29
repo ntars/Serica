@@ -184,3 +184,35 @@
 ## R-SER-68 例段的记录构造落成 `0`
 - 现象：`var jia xue_sheng = 0`，Go 报类型不符。
 - 改法：新增 `例值(程序, 节点)`，识别 `(call 记录名 (labeled 字段 值)…)` 生成 `记录名{字段: 值, …}`。
+
+## R-SER-69 C 目标缺函数原型
+- 现象：`qu_da` 先被调用后定义，cc 报 `call to undeclared function`、`conflicting types`。
+- 改法：`渲染C` 在定义前先发一轮原型（`函数签名` 去掉结尾 `{` 再补 `;`）。
+
+## R-SER-70 C 的文本字面量未包装
+- 现象：`SText* t3 = "偶数";` 编译告警并在链接时类型不符。
+- 改法：新增 `c值(t, v)`，文本类型且值以引号开头时包 `rt_text_lit(...)`；`发声明`/`发赋值` 统一走它。
+
+## R-SER-71 记录字段类型写死 Int64
+- 现象：`long long t2 = rong_qi.shu_ju;` → `rt_len` 收到整数，类型冲突。
+- 改法：`field` 分支按基变量类型查 `程序.记录` 拿真实字段类型，找不到才回落 Int64。
+
+## R-SER-72 `rt_push` 少分号（仅 C）
+- 改法：`发调用` 的 `rt_push` 快捷分支统一补 `r.分号()`。
+
+## R-SER-73 泛型擦除没覆盖预登记签名
+- 现象：`struct jia_xing t2 = qu_da(...)`，C 报 `incomplete type`；Rust 同因 `甲型` 未擦。
+- 原因：`编译到三地址` 预登记通用函数签名时直接写入 `f.结果`（原始类型参数名），`发函数` 里的擦除只影响函数体。
+- 改法：预登记同样走 `是类型参数` → `Int64`；`发函数` 里对 `fp.结果`、`fp.参数`、`fp.局部` 一并擦除。
+
+## R-SER-74 Rust 对未使用函数返回值/隐式转换零容忍
+- 现象：`f64 * 9`（E0277）、`expected type, found '{'`（Unit 返回写成 `-> {`）、`static mut` 不能调非常量构造函数（E0015）。
+- 改法：`浮化()` 把 f64 表达式里的整数字面量补 `.0`（跳过标识符里的数字）；`函数签名` 在结果为 Unit 时省略 `-> T`；全局变量改成 `Env` 结构体 + `env: &mut Env` 参数，彻底绕开 static 的常量限制。
+
+## R-SER-75 Rust 移动语义把记录/文本搬走
+- 现象：`let t2: LList = rong_qi.shu_ju;` 后再次使用报 E0382；`rt_push(t1, ..)` 报期望 `&mut LList`。
+- 改法：`rustClone()` 给 String/LList/记录字段补 `.clone()`；`rust克隆参()` 给裸标识符实参补 `.clone()`；`rt_push(&mut x, v)`；列表内部改用 `Rc<RefCell<Vec<i64>>>`，clone 后共享同一份数据。
+
+## R-SER-76 Rust 全局读写要走 env 前缀
+- 现象：`cannot find value jie_guo`、`env.u5f53qian` 借用冲突。
+- 改法：`(*渲染).全()` 把全局名替换成 `env.名`（`assign/ret/print*/throw` 的 A 字段也替换）；函数内调用自动前置 `env` 实参。
