@@ -2,21 +2,24 @@
 
 ## 状态
 - phase: M0（已完成）→ M1
-- completed: [T-M0-01, T-M0-02, T-M0-03, T-M0-04]
+- completed: [T-M0-01, T-M0-02, T-M0-03, T-M0-04, T-M1-02, T-M1-03, T-M1-04]
 - open_blockers: []
-- current_card: T-M1-01（语法层 16 句式与 §1.5 段规则已落地，下一步 M1-04 `serica ast`）
+- current_card: T-M1-01（目录模式已通；剩错误码 E1xxx/E2xxx 核对）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
   - `./serica gate` → 末行 `gate: ALL PASS`（6 项：build/vet/test/consistency/version/nowords）
-  - `./serica test tests/一致性/ --layer 词法` → `通过 12 / 运行 12（跳过 78，失败 0）`
-  - `./serica test tests/一致性/ --layer 语法` → `通过 58 / 运行 58（跳过 32，失败 0）`
+  - `./serica test tests/一致性/` → `通过 86 / 运行 86（跳过 20，失败 0）`
+  - `./serica test tests/一致性/正例/` → `通过 17 / 运行 17（跳过 0，失败 0）`
+  - `./serica test tests/一致性/反例/` → `通过 40 / 运行 40（跳过 20，失败 0）`
+  - `./serica ast tests/示例/加法.serica` → 打印文章/输入段/规则段/例段/输出段
+  - `go test ./seed/parse/ -run TestSection` → PASS（27 段逐一）
   - `git ls-files | grep -E '^(src/|serica$|seed/serica$)'` → 无输出
 
 ## 断点
 - 上一条命令：`./serica gate`
 - 下一条命令：`./serica test tests/一致性/ --layer 名字`
-- 成功判据：词法 12 + 语法 58 仍全绿；名字层 4 条给出实测差距清单
+- 成功判据：86 条已开层仍全绿；名字层 4 条给出实测差距清单
 
 ## 阻塞
 - 无
@@ -31,12 +34,16 @@
 - 2026-11-30 `seed/lex/lexer.go`：标识符续字去掉 ASCII 数字（§1.4.3 只允许汉字与 `_`），`1甲` 由此报「标识符不得以数字开头」
 - 2026-11-30 `seed/gate.go`：consistency 项改为跑**全量**套件（运行器按「层已实现」跳过未开层），已开层全绿才算 PASS
 - 2026-11-30 全仓统一 MIT，`LICENSE` 与 `THIRD-PARTY.md` 落地（§9.7 / G-3）
+- 2026-11-30 `serica ast <file>`：抽出 `解析一篇()` 复用词法+语法，`check` 只报通过、`ast` 打印 AST
+- 2026-11-30 `tests/一致性/正例/句式/` 新增 16 条句式正例（§1.6 句式 1–16），全部进 cases.json
+- 2026-11-30 `seed/parse/sections_test.go`：27 段逐一最小片段 + 覆盖表校验（T-M1-02）
+- 2026-11-30 目录口径：`serica test <dir>` 无 cases.json 时递归扫 `.serica`，从最近祖先 cases.json 借 layer/expect
 
 ## 已开层与用例分层（tests/一致性/cases.json）
 | 层 | 已实现 | 条目 | 实测 |
 |---|---|---|---|
 | 词法 | 是 | 12（含 正例/全词.serica） | 12/12 |
-| 语法 | 是 | 58（9 示例 × parse/check 双份 + 40 反例） | 58/58 |
+| 语法 | 是 | 75（9 示例 × 双份 + 40 反例 + 16 句式） | 75/75 |
 | 名字 | 否 | 4 | 跳过 |
 | 类型 | 否 | 6 | 跳过 |
 | 语义 | 否 | 9 | 跳过 |
