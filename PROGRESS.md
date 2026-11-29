@@ -1,10 +1,10 @@
 # PROGRESS
 
 ## 状态
-- phase: M3（已完成）→ M4
-- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01, T-M3-02, T-M3-03]
+- phase: M4（已完成）→ M5
+- completed: [T-M0-01..04, T-M1-01..04, T-M2-01..04, T-M3-01..03, T-M4-01..04]
 - open_blockers: []
-- current_card: M3 门已过 → T-M4-01（LLVM IR 发射）
+- current_card: M4 门已过 → T-M5-01（四目标发射器）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
@@ -77,3 +77,19 @@
 | `serica test <dir>` | 能跑套件 | 非递归，返回「通过 0 / 0」（假绿） | 已重写为 JSON 驱动 + 分层 + 0 条即失败 |
 | `seed/test_main.go` | 未提及 | 存在，重复 `main`，阻塞构建 | 已删 |
 | 手册命令 `go build -o serica ./seed/main.go` | 可直接用 | 只编单文件，漏同包兄弟文件 | 实际用 `go build -o serica ./seed/` |
+
+## M4 交付（`.sir` → LLVM IR → 可执行文件）
+- `seed/emit/emit.go`：`.sir` → `.ll` 发射器。模块头/类型（记录 → `%T = type { … }`）/全局（设定段升起）/函数/通用（类型参数擦成 `i64`）/例段 → `@main`。
+  - 类型映射：`Int64|Nat64|Char → i64`、`Float64 → double`、`Bool → i1`、`Text → i8*`、`(list T)|(array T)|(ptr T)|(opt T)|(result T) → i8*`；`Unit` 变量槽位按 `i64` 占位。
+  - 控制流：`if`（含双分支都返回时汇合块补 `unreachable`）、`loop`、`break`/`continue`、`match`（整数与文本等值）、`try`（只发正常路径，见 TODO）、`parallel`（顺序执行，M6 换真并发）。
+  - 语句：`let`/`set`/`set-index`、`call`、`print`、`throw`→`@serica_panic`、`atomic-加`/`atomic-换`、`lock`/`unlock`（空操作）。
+  - 内置：`追加|zhui_jia`、`删除|shan_chu`、`插入|cha_ru`、`截取|jie_qu`、`字数|len-text`、`项数|len-list`、`连接|concat`。
+  - 入口 `@main`：逐例段用输入实参调用 `rule`；整数 `printf("%lld\n")`、小数 `printf("%g\n")`、文本 `serica_text_print + '\n'`、真假写「真/假」。
+- `seed/rt/runtime_c.txt`（`go:embed`，构建时落地为 `runtime.c`）：`SText{len 码点, bytes}` 与 `SList{len,cap,long*}`，UTF-8 按码点计长/切片，列表 1 起索引；`serica_panic`、`serica_gc_alloc` 等运行时接口（T-M4-04）。
+- CLI：`serica build <file.serica> [--target llvm-ir] [-o out]`；`-o *.ll` 只出 IR，否则 `clang -O1` 与运行时一起链成可执行文件。
+- 测试：`seed/emit/emit_test.go` 对 10 个示例做「编译 → 运行 → 与 `.expected` 逐字节比对」，无 clang 则跳过。
+- 证据：
+  - M4 退出脚本（10 个示例逐个 build + diff `.expected`）→ PASS
+  - `go test ./seed/...` → 全 PASS（emit 3.9s 含 clang 编译）
+  - `./serica gate` → 六项 ALL PASS
+- 10 个示例的 `.expected` 已按实跑结果落盘（`tests/示例/*.expected`）：5 / 奇数,偶数 / 优 / 200000 / 9 / 你好。世界 / 55 / 2 / 212 / 55。
