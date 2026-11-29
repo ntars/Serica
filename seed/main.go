@@ -3,13 +3,16 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"serica/seed/check"
+	"serica/seed/emit"
 	"serica/seed/lex"
 	"serica/seed/lower"
 	"serica/seed/parse"
+	"serica/seed/rt"
 	"serica/seed/sir"
 )
 
@@ -697,8 +700,86 @@ func cmdSIR(args []string) {
 }
 
 func cmdBuild(args []string) {
-	fmt.Println("代码生成器尚未实现（M4）")
-	os.Exit(1)
+	if len(args) == 0 {
+		fmt.Println("用法：serica build <file.serica> [--target llvm-ir] [-o out]")
+		os.Exit(2)
+	}
+	文件 := args[0]
+	目标 := "llvm-ir"
+	输出 := ""
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--target":
+			if i+1 < len(args) {
+				目标 = args[i+1]
+				i++
+			}
+		case "-o", "--output":
+			if i+1 < len(args) {
+				输出 = args[i+1]
+				i++
+			}
+		}
+	}
+	if 目标 != "llvm-ir" {
+		fmt.Printf("目标 %s 尚未实现（M5 起逐目标补齐）\n", 目标)
+		os.Exit(1)
+	}
+	文, 好 := 解析一篇(文件)
+	if !好 {
+		os.Exit(1)
+	}
+	根 := lower.Lower(文)
+	if 诊断 := sir.Validate(根); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			fmt.Printf("%s:%s\n", filepath.Base(文件), e.Error())
+		}
+		os.Exit(1)
+	}
+	ir, err := emit.Emit(根)
+	if err != nil {
+		fmt.Printf("代码生成失败：%v\n", err)
+		os.Exit(1)
+	}
+	if 输出 == "" {
+		输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+	}
+	if strings.HasSuffix(输出, ".ll") {
+		if err := os.WriteFile(输出, []byte(ir), 0o644); err != nil {
+			fmt.Printf("写文件失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s: 已生成 LLVM IR\n", 输出)
+		return
+	}
+	临时, err := os.MkdirTemp("", "serica-build-")
+	if err != nil {
+		fmt.Printf("建临时目录失败：%v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(临时)
+	ll路径 := filepath.Join(临时, "prog.ll")
+	rt路径 := filepath.Join(临时, "runtime.c")
+	if err := os.WriteFile(ll路径, []byte(ir), 0o644); err != nil {
+		fmt.Printf("写 IR 失败：%v\n", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(rt路径, []byte(rt.Source()), 0o644); err != nil {
+		fmt.Printf("写运行时失败：%v\n", err)
+		os.Exit(1)
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		fmt.Println("找不到 clang；请先安装 LLVM 工具链")
+		os.Exit(1)
+	}
+	命令 := exec.Command(clang, "-O1", "-o", 输出, ll路径, rt路径)
+	命令.Stderr = os.Stderr
+	if err := 命令.Run(); err != nil {
+		fmt.Printf("clang 失败：%v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%s: 已生成可执行文件\n", 输出)
 }
 
 func cmdRun(args []string) {
