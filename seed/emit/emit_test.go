@@ -1,0 +1,70 @@
+package emit
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"serica/seed/lex"
+	"serica/seed/lower"
+	"serica/seed/parse"
+	"serica/seed/rt"
+)
+
+// Test示例编译运行 用 clang 把每个示例编译成可执行文件，输出与 .expected 逐字节比对（T-M4-01..03）。
+func Test示例编译运行(t *testing.T) {
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("没有 clang，跳过")
+	}
+	文件们, _ := filepath.Glob("../../tests/示例/*.serica")
+	if len(文件们) == 0 {
+		t.Fatal("没找到示例")
+	}
+	临时 := t.TempDir()
+	rt路径 := filepath.Join(临时, "runtime.c")
+	if err := os.WriteFile(rt路径, []byte(rt.Source()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range 文件们 {
+		源码, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		词 := lex.New(string(源码))
+		tokens, 词误 := 词.Tokenize()
+		if len(词误) > 0 {
+			t.Fatalf("%s: 词法错误 %v", f, 词误)
+		}
+		文, 语误 := parse.New(tokens).Parse()
+		if len(语误) > 0 {
+			t.Fatalf("%s: 语法错误 %v", f, 语误)
+		}
+		根 := lower.Lower(文)
+		ir, err := Emit(根)
+		if err != nil {
+			t.Fatalf("%s: 发射失败 %v", f, err)
+		}
+		ll := filepath.Join(临时, "p.ll")
+		if err := os.WriteFile(ll, []byte(ir), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		可执行 := filepath.Join(临时, "p")
+		命 := exec.Command(clang, "-O1", "-o", 可执行, ll, rt路径)
+		if 输出, err := 命.CombinedOutput(); err != nil {
+			t.Fatalf("%s: clang 失败：%s", f, 输出)
+		}
+		实, err := exec.Command(可执行).Output()
+		if err != nil {
+			t.Fatalf("%s: 运行失败 %v", f, err)
+		}
+		期, err := os.ReadFile(filepath.Join("../../tests/示例", filepath.Base(f[:len(f)-len(".serica")]) + ".expected"))
+		if err != nil {
+			t.Fatalf("%s: 缺 .expected", f)
+		}
+		if string(实) != string(期) {
+			t.Fatalf("%s: 输出不一致\n实际：%q\n期望：%q", f, string(实), string(期))
+		}
+	}
+}
