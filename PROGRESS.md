@@ -4,12 +4,12 @@
 - phase: M0（已完成）→ M1
 - completed: [T-M0-01, T-M0-02, T-M0-03, T-M0-04, T-M1-02, T-M1-03, T-M1-04]
 - open_blockers: []
-- current_card: T-M1-01（目录模式已通；剩错误码 E1xxx/E2xxx 核对）
+- current_card: T-M1-01（已完成；M1 剩手册口径的 62 正例缺口，见 TODO）
 - evidence:
   - `go build ./...` → 退出 0
   - `go vet ./seed/...` → 退出 0
   - `./serica gate` → 末行 `gate: ALL PASS`（6 项：build/vet/test/consistency/version/nowords）
-  - `./serica test tests/一致性/` → `通过 86 / 运行 86（跳过 20，失败 0）`
+  - `./serica test tests/一致性/` → `通过 86 / 运行 86（跳过 20，失败 0）`；全部反例带 `error_code` 且核对通过（ex-029 挂起）
   - `./serica test tests/一致性/正例/` → `通过 17 / 运行 17（跳过 0，失败 0）`
   - `./serica test tests/一致性/反例/` → `通过 40 / 运行 40（跳过 20，失败 0）`
   - `./serica ast tests/示例/加法.serica` → 打印文章/输入段/规则段/例段/输出段
@@ -37,6 +37,7 @@
 - 2026-11-30 `serica ast <file>`：抽出 `解析一篇()` 复用词法+语法，`check` 只报通过、`ast` 打印 AST
 - 2026-11-30 `tests/一致性/正例/句式/` 新增 16 条句式正例（§1.6 句式 1–16），全部进 cases.json
 - 2026-11-30 `seed/parse/sections_test.go`：27 段逐一最小片段 + 覆盖表校验（T-M1-02）
+- 2026-11-30 `seed/diag`：错误码表 E1001–E1012 / E2001–E2037 / E3001–E3003 / E4001–E4008 / E5001–E5005；诊断输出统一带 `[Exxxx]`
 - 2026-11-30 目录口径：`serica test <dir>` 无 cases.json 时递归扫 `.serica`，从最近祖先 cases.json 借 layer/expect
 
 ## 已开层与用例分层（tests/一致性/cases.json）

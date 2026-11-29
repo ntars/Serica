@@ -1,6 +1,10 @@
 package parse
 
-import "fmt"
+import (
+	"fmt"
+
+	"serica/seed/diag"
+)
 
 // 错误信息
 type Error struct {
@@ -9,8 +13,15 @@ type Error struct {
 	Message string
 }
 
+// Code 返回错误码（E2xxx 起，见 seed/diag 与手册 §5.4）。
+func (e Error) Code() string { return diag.Lookup(e.Message) }
+
 func (e Error) Error() string {
-	return "文件:" + fmt.Sprintf("%d:%d", e.Line, e.Column) + " " + e.Message
+	码 := e.Code()
+	if 码 == "" {
+		码 = "E9xxx"
+	}
+	return "文件:" + fmt.Sprintf("%d:%d", e.Line, e.Column) + " [" + 码 + "] " + e.Message
 }
 
 // ===== AST 节点类型 =====
