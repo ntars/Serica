@@ -344,3 +344,26 @@ SericaResult serica_result_err(SText *e) { SericaResult r = {0, 0, e}; return r;
 int serica_result_is_ok(SericaResult r) { return r.ok; }
 long long serica_result_value(SericaResult r) { return r.值; }
 SText *serica_result_error(SericaResult r) { return r.错误; }
+
+/* ---------- 类型转换辅助（转换〈文本〉/转换〈整数〉） ---------- */
+SText *serica_text_from_i64(long long v) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%lld", v);
+    return serica_text_from(buf);
+}
+
+SText *serica_text_from_f64(double v) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%g", v);
+    return serica_text_from(buf);
+}
+
+long long serica_text_to_i64(SText *t) {
+    if (!t) return 0;
+    return strtoll(t->p, NULL, 10);
+}
+
+double serica_text_to_f64(SText *t) {
+    if (!t) return 0.0;
+    return strtod(t->p, NULL);
+}

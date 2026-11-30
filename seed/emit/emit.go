@@ -287,7 +287,11 @@ func (m *模块) 头() {
 	m.b.WriteString("declare void @serica_list_set(i8*, i64, i64)\n")
 	m.b.WriteString("declare void @serica_panic(i8*)\n")
 	m.b.WriteString("declare i8* @serica_gc_alloc(i64)\n")
-	m.b.WriteString("declare i32 @serica_print_lit(i8*)\n\n")
+	m.b.WriteString("declare i32 @serica_print_lit(i8*)\n")
+	m.b.WriteString("declare i8* @serica_text_from_i64(i64)\n")
+	m.b.WriteString("declare i8* @serica_text_from_f64(double)\n")
+	m.b.WriteString("declare i64 @serica_text_to_i64(i8*)\n")
+	m.b.WriteString("declare double @serica_text_to_f64(i8*)\n\n")
 }
 
 func (m *模块) 尾() {
@@ -627,6 +631,13 @@ func (c *上下文) 发setIndex(n *sir.Node) error {
 	名 := n.List[1].Atom
 	变, ok := c.变量[名]
 	if !ok {
+		if g, 是全局 := c.模.全局[名]; 是全局 {
+			变 = &变量{槽: "@g_" + 名, 类型: c.模.槽类型(g.类型), 言: g.类型}
+			c.变量[名] = 变
+			ok = true
+		}
+	}
+	if !ok {
 		return fmt.Errorf("下标赋值目标未声明：%s", 名)
 	}
 	// 只有列表（i8*）有运行时；其它先按整数数组处理
@@ -928,13 +939,7 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 		}
 		return c.零值(t), nil
 	case "cast":
-		if len(n.List) >= 3 {
-			v, err := c.发表达式(n.List[2])
-			if err != nil {
-				return "", err
-			}
-			return c.转(v, c.模.ll(类型串(n.List[1]))), nil
-		}
+		return c.发转换(n)
 	case "paren":
 		if len(n.List) >= 2 {
 			return c.发表达式(n.List[1])
@@ -1224,7 +1229,16 @@ func (c *上下文) 转(v, 目标 string) string {
 		if v == "0" || v == "1" {
 			return v
 		}
+		if c.寄存器[v] == "i1" {
+			return v
+		}
 		return c.trunc(v)
+	}
+	if 目标 == "i64" && c.寄存器[v] == "i1" {
+		值 := fmt.Sprintf("%%z%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = zext i1 %s to i64\n", 值, v))
+		return 值
 	}
 	return v
 }
@@ -1633,7 +1647,12 @@ func (m *模块) 发主函数() error {
 	m.b.WriteString("define i32 @main() {\n")
 	m.b.WriteString("entry:\n")
 	结果 := m.ll(规则.结果)
-	for _, 例 := range m.例子 {
+	例子集 := m.例子
+	if len(例子集) == 0 {
+		// 没有例段的程序是「主程序」：按零参数调用一次并打印结果
+		例子集 = [][]*sir.Node{nil}
+	}
+	for _, 例 := range 例子集 {
 		值 := map[string]*sir.Node{}
 		for _, 句 := range 例 {
 			if 句.Atom == "" && len(句.List) >= 4 && 句.List[0].Atom == "let" {
@@ -1708,4 +1727,63 @@ func (m *模块) 发输出(结果, 值 string, c *上下文) {
 		m.b.WriteString(fmt.Sprintf("  br label %%%s\n", 汇))
 		m.b.WriteString(汇 + ":\n")
 	}
+}
+
+// 发转换 处理 (cast 值 目标类型)：目前支持整数/小数/真假与文本互转。
+func (c *上下文) 发转换(n *sir.Node) (string, error) {
+	if len(n.List) < 3 {
+		return "0", nil
+	}
+	v, err := c.发表达式(n.List[1])
+	if err != nil {
+		return "", err
+	}
+	目 := c.模.ll(n.List[2].Atom)
+	源 := c.寄存器[v]
+	if 源 == "" {
+		源 = "i64"
+	}
+	if 目 == 源 {
+		return v, nil
+	}
+	值 := fmt.Sprintf("%%c%d", c.模.n)
+	c.模.n++
+	switch 目 {
+	case "i8*":
+		switch 源 {
+		case "i64":
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_i64(i64 %s)\n", 值, v))
+		case "double":
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_f64(double %s)\n", 值, v))
+		case "i1":
+			扩 := c.转(v, "i64")
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_i64(i64 %s)\n", 值, 扩))
+		default:
+			return "null", nil
+		}
+	case "i64":
+		switch 源 {
+		case "i8*":
+			c.写(fmt.Sprintf("  %s = call i64 @serica_text_to_i64(i8* %s)\n", 值, v))
+		case "double":
+			c.写(fmt.Sprintf("  %s = fptosi double %s to i64\n", 值, v))
+		case "i1":
+			c.写(fmt.Sprintf("  %s = zext i1 %s to i64\n", 值, v))
+		}
+	case "double":
+		switch 源 {
+		case "i64":
+			c.写(fmt.Sprintf("  %s = sitofp i64 %s to double\n", 值, v))
+		case "i8*":
+			c.写(fmt.Sprintf("  %s = call double @serica_text_to_f64(i8* %s)\n", 值, v))
+		}
+	case "i1":
+		if 源 == "i64" {
+			小 := c.trunc(v)
+			c.寄存器[小] = "i1"
+			return 小, nil
+		}
+	}
+	c.寄存器[值] = 目
+	return 值, nil
 }

@@ -80,6 +80,22 @@ int rt_text_eq(SText *a, SText *b) {
 void rt_print_text(SText *t) { if (t) fputs(t->p, stdout); }
 void rt_print_textln(SText *t) { if (t) fputs(t->p, stdout); fputc('\n', stdout); }
 void rt_print_i64(long long v) { printf("%lld\n", v); }
+
+SText *rt_text_from_i64(long long v) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%lld", v);
+    return rt_text_lit(buf);
+}
+
+SText *rt_text_from_f64(double v) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%g", v);
+    return rt_text_lit(buf);
+}
+
+long long rt_text_to_i64(SText *t) { return t ? strtoll(t->p, NULL, 10) : 0; }
+
+double rt_text_to_f64(SText *t) { return t ? strtod(t->p, NULL) : 0.0; }
 void rt_print_f64(double v) { printf("%g\n", v); }
 void rt_print_bool(int v) { printf("%s\n", v ? "真" : "假"); }
 void rt_print_lit(const char *s) { fputs(s, stdout); fputc('\n', stdout); }
@@ -175,7 +191,7 @@ func (r *渲染) 发主程序C() {
 	r.行("int main(void) {")
 	r.缩++
 	p := r.程
-	for _, 例 := range p.例子 {
+	for _, 例 := range 例子集(p) {
 		r.行("{")
 		r.缩++
 		名表 := map[string]string{}
