@@ -75,6 +75,14 @@ pub fn rt_text_eq(a: &String, b: &String) -> bool { a == b }
 pub fn rt_print_text(s: &String) { print!("{}", s); }
 pub fn rt_print_textln(s: &String) { println!("{}", s); }
 pub fn rt_print_i64(v: i64) { println!("{}", v); }
+
+pub fn rt_text_from_i64(v: i64) -> String { v.to_string() }
+
+pub fn rt_text_from_f64(v: f64) -> String { v.to_string() }
+
+pub fn rt_text_to_i64(s: &String) -> i64 { s.trim().parse::<i64>().unwrap_or(0) }
+
+pub fn rt_text_to_f64(s: &String) -> f64 { s.trim().parse::<f64>().unwrap_or(0.0) }
 pub fn rt_print_f64(v: f64) { println!("{}", v); }
 pub fn rt_print_bool(v: bool) { println!("{}", if v { "真" } else { "假" }); }
 pub fn rt_print_lit(s: &str) { println!("{}", s); }
@@ -157,7 +165,7 @@ func (r *渲染) 发主程序Rust() {
 	if len(p.全局) > 0 {
 		r.行("let mut env = Env::default();")
 	}
-	for _, 例 := range p.例子 {
+	for _, 例 := range 例子集(p) {
 		r.行("{")
 		r.缩++
 		名表 := map[string]string{}

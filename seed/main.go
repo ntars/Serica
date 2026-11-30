@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"serica/seed/check"
+	"serica/seed/convert"
 	"serica/seed/emit"
 	"serica/seed/lex"
 	"serica/seed/lower"
@@ -960,6 +961,8 @@ func main() {
 		cmdSIR(args)
 	case "build":
 		cmdBuild(args)
+	case "convert":
+		cmdConvert(args)
 	case "run":
 		cmdRun(args)
 	case "fmt":
@@ -981,4 +984,47 @@ func main() {
 		printUsage()
 		os.Exit(1)
 	}
+}
+
+// cmdConvert 把其他语言源码转换成 Serica：serica convert <语言> <文件> [-o 输出]。
+func cmdConvert(args []string) {
+	if len(args) < 2 {
+		fmt.Println("用法：serica convert <python|js|c|go> <文件> [-o 输出.serica]")
+		os.Exit(1)
+	}
+	语言 := args[0]
+	文件 := args[1]
+	输出 := ""
+	for i := 2; i < len(args); i++ {
+		if args[i] == "-o" && i+1 < len(args) {
+			输出 = args[i+1]
+			i++
+		}
+	}
+	var 源码 string
+	var err error
+	switch 语言 {
+	case "python", "py":
+		源码, err = convert.ConvertPython(文件)
+	case "c":
+		err = fmt.Errorf("C 前端尚未实现（T-M7-02）")
+	case "js", "javascript":
+		err = fmt.Errorf("JS 前端尚未实现（T-M7-03）")
+	case "go":
+		err = fmt.Errorf("Go 前端尚未实现（T-M7-04）")
+	default:
+		err = fmt.Errorf("不支持的语言：%s", 语言)
+	}
+	if err != nil {
+		fmt.Printf("转换失败：%v\n", err)
+		os.Exit(1)
+	}
+	if 输出 == "" {
+		输出 = strings.TrimSuffix(filepath.Base(文件), filepath.Ext(文件)) + ".serica"
+	}
+	if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+		fmt.Printf("写文件失败：%v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("%s: 已转换 %s → Serica\n", 文件, 语言)
 }
