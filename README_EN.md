@@ -6,7 +6,7 @@
 
 > **Repository Description**
 >
-> `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，目标是自举。 | Serica: a Chinese-first general-purpose language — Chinese identifiers, keywords and punctuation, a three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, aiming to self-host.`
+> `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，目标是自举。 | Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go.`
 >
 > **Topics** (20, English only)
 >
@@ -77,7 +77,7 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 ### 2.3 Core approach
 
-```
+```text
 .serica source / Python / JS / Go / C
   │
   ├─① Lexer ───────────────────────→ token stream
@@ -188,7 +188,7 @@ Runs by layer: `词法 → 语法 → 名字 → 类型 → 语义`. **Unopened 
 
 Measured output:
 
-```
+```text
 套件 tests/一致性：条目 122（词法 12，语法 75，名字 10，类型 16，语义 9）
 挂起  err-029 反例/29_注释无句号.serica：规格冲突
 通过 112 / 运行 112（跳过 10，失败 0）
@@ -208,7 +208,7 @@ Six items: `build` / `vet` / `test` / `consistency` / `version` / `nowords`. `no
 
 Plain-text S-expressions, similar to Lisp / WebAssembly text format.
 
-```
+```text
 (module serica-v1
   (version "0.0.1")
   (profile std)
@@ -564,7 +564,7 @@ Full table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 
 ## 11. Directory Structure
 
-```
+```text
 Serica/
 ├── seed/                   Go seed compiler (implemented: lexer + parser)
 │   ├── main.go             CLI entry and subcommand dispatch (651 lines)
@@ -855,7 +855,7 @@ go build -o serica ./seed/
 
 [Conventional Commits](https://www.conventionalcommits.org/):
 
-```
+```text
 feat(parse): enforce three-level container nesting
 fix(lex): half-width colon misread as full-width
 spec: resolve the conflict between §1.4.5 and negative case 29
@@ -943,3 +943,20 @@ See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("no 
 | [THIRD-PARTY.md](./THIRD-PARTY.md) | Third-party components and trademark notice |
 | [NOTICE](./NOTICE) | Third-party dependencies and copyright boundaries |
 | [README.md](./README.md) | 简体中文版 |
+
+---
+
+## Related Files
+
+- Spec version history: [`CHANGELOG.md`](./CHANGELOG.md)
+- Error and correction log: [`ERRORS.md`](./ERRORS.md)
+- Progress: [`PROGRESS.md`](./PROGRESS.md)
+- To-do: [`TODO.md`](./TODO.md)
+- Licence: [`LICENSE`](./LICENSE) · Third-party components: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- Licence full text: [`LICENSE`](./LICENSE)
+- Third-party dependencies and copyright boundaries: [`NOTICE`](./NOTICE)
+- How to contribute: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- Vulnerability reporting: [`SECURITY.md`](./SECURITY.md)
+- Community code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
+- Architecture decision records: [`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
+- Chinese version: [`README.md`](./README.md)
