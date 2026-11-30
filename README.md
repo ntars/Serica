@@ -6,7 +6,7 @@
 
 > **仓库描述 / Description**
 >
-> `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，目标是自举。 | Serica: a Chinese-first general-purpose language — Chinese identifiers, keywords and punctuation, a three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, aiming to self-host.`
+> `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，目标是自举。 | Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go.`
 >
 > **话题标签 / Topics**（20 个，仅英文）
 >
@@ -77,7 +77,7 @@
 
 ### 2.3 核心思路
 
-```
+```text
 .serica 源码 / Python / JS / Go / C
   │
   ├─① 词法 ────────────────────────→ token 流
@@ -198,7 +198,7 @@
 
 纯文本 S-表达式，类似 Lisp / WebAssembly 文本格式。
 
-```
+```text
 (module serica-v1
   (version "0.0.1")
   (profile std)
@@ -554,7 +554,7 @@ Serica 无配置文件、无环境变量。行为由命令行参数决定。
 
 ## 十一、目录结构
 
-```
+```text
 Serica/
 ├── seed/                   Go 种子编译器（已实现：词法 + 语法）
 │   ├── main.go             CLI 入口与子命令分发（651 行）
@@ -845,7 +845,7 @@ go build -o serica ./seed/
 
 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：
 
-```
+```text
 feat(parse): 实现容器段三层嵌套检查
 fix(lex): 半角冒号误判为全角
 spec: 修订 §1.4.5 与反例 29 的冲突
@@ -934,3 +934,19 @@ Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT 
 | [NOTICE](./NOTICE) | 第三方依赖与版权边界 |
 | [README_EN.md](./README_EN.md) | English version |
 
+---
+
+## 相关文件
+
+- 规格版本记录：[`CHANGELOG.md`](./CHANGELOG.md)
+- 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
+- 进度：[`PROGRESS.md`](./PROGRESS.md)
+- 待办：[`TODO.md`](./TODO.md)
+- 许可分层与逐路径路由：[`LICENSING.md`](./LICENSING.md)
+- 许可全文：[`LICENSE`](./LICENSE)
+- 第三方依赖与版权边界：[`NOTICE`](./NOTICE)
+- 参与方式与提交规范：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- 漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)
+- 社区行为规范：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
+- 架构决策记录：[`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
+- 英文版：[`README_EN.md`](./README_EN.md)
