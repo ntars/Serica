@@ -277,6 +277,8 @@ func (r *渲染) 发指令(条 指令) {
 		}
 	case "textlit":
 		r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(条.B), T: "Text"})
+	case "cast":
+		r.发声明(指令{K: "decl", A: 条.A, B: r.转换达(条.T, 条.C, 条.B), T: 条.C})
 	case "decl":
 		r.发声明(条)
 	case "assign":
@@ -449,6 +451,7 @@ func (r *渲染) 发声明(条 指令) {
 			return
 		}
 		r.行(fmt.Sprintf("var %s %s = %s", 条.A, vt, 值))
+		r.行("_ = " + 条.A) // 生成的变量可能只用于写入，避免 Go 的「声明未使用」
 	case "c":
 		r.行(fmt.Sprintf("%s %s = %s;", cType(条.T), 条.A, c值(条.T, 值)))
 	default:
@@ -456,7 +459,7 @@ func (r *渲染) 发声明(条 指令) {
 			r.行(fmt.Sprintf("let mut %s = %s;", 条.A, 值))
 			return
 		}
-		r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rust值(条.T, 值)))
+		r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rustClone(条.T, rust值(条.T, 值))))
 	}
 }
 
@@ -538,7 +541,13 @@ func (r *渲染) 发赋值(条 指令) {
 		r.行(fmt.Sprintf("%s = %s;", 条.A, 值))
 	default:
 		值 := 条.B
-		if 条.T != "" {
+		if r.语言 == "rust" {
+			if 条.T != "" {
+				值 = rustClone(条.T, rust值(条.T, 值))
+			} else {
+				值 = rustClone("", 值)
+			}
+		} else if 条.T != "" {
 			值 = rust值(条.T, 值)
 		}
 		r.行(fmt.Sprintf("%s = %s;", 条.A, 值))
@@ -691,7 +700,7 @@ func (r *渲染) 发主程序Go() {
 	r.b.WriteString("\nfunc main() {\n")
 	r.缩++
 	p := r.程
-	for _, 例 := range p.例子 {
+	for _, 例 := range 例子集(p) {
 		r.行("{")
 		r.缩++
 		值 := map[string]string{}
@@ -811,4 +820,77 @@ func 记录序(p *程序) []string {
 	}
 	sortStrings(出)
 	return 出
+}
+
+// 转换达 生成「源类型 → 目标类型」的表达式文本。
+func (r *渲染) 转换达(源, 目, 值 string) string {
+	if 源 == 目 {
+		return 值
+	}
+	switch r.语言 {
+	case "go":
+		switch {
+		case 目 == "Text" && 源 == "Int64":
+			return "rt_text_from_i64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Float64":
+			return "rt_text_from_f64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Bool":
+			return "rt_text_from_i64(rt_bool_i64(" + 值 + "))"
+		case 目 == "Int64" && 源 == "Text":
+			return "rt_text_to_i64(" + 值 + ")"
+		case 目 == "Float64" && 源 == "Text":
+			return "rt_text_to_f64(" + 值 + ")"
+		case 目 == "Float64" && 源 == "Int64":
+			return "float64(" + 值 + ")"
+		case 目 == "Int64" && 源 == "Float64":
+			return "int64(" + 值 + ")"
+		case 目 == "Bool" && 源 == "Int64":
+			return "(" + 值 + " != 0)"
+		case 目 == "Int64" && 源 == "Bool":
+			return "rt_bool_i64(" + 值 + ")"
+		}
+	case "c":
+		switch {
+		case 目 == "Text" && 源 == "Int64":
+			return "rt_text_from_i64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Float64":
+			return "rt_text_from_f64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Bool":
+			return "rt_text_from_i64((long long)(" + 值 + "))"
+		case 目 == "Int64" && 源 == "Text":
+			return "rt_text_to_i64(" + 值 + ")"
+		case 目 == "Float64" && 源 == "Text":
+			return "rt_text_to_f64(" + 值 + ")"
+		case 目 == "Float64" && 源 == "Int64":
+			return "((double)(" + 值 + "))"
+		case 目 == "Int64" && 源 == "Float64":
+			return "((long long)(" + 值 + "))"
+		case 目 == "Bool" && 源 == "Int64":
+			return "(" + 值 + " != 0)"
+		case 目 == "Int64" && 源 == "Bool":
+			return "((long long)(" + 值 + "))"
+		}
+	default:
+		switch {
+		case 目 == "Text" && 源 == "Int64":
+			return "rt_text_from_i64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Float64":
+			return "rt_text_from_f64(" + 值 + ")"
+		case 目 == "Text" && 源 == "Bool":
+			return "rt_text_from_i64(" + 值 + " as i64)"
+		case 目 == "Int64" && 源 == "Text":
+			return "rt_text_to_i64(&" + 值 + ")"
+		case 目 == "Float64" && 源 == "Text":
+			return "rt_text_to_f64(&" + 值 + ")"
+		case 目 == "Float64" && 源 == "Int64":
+			return "(" + 值 + " as f64)"
+		case 目 == "Int64" && 源 == "Float64":
+			return "(" + 值 + " as i64)"
+		case 目 == "Bool" && 源 == "Int64":
+			return "(" + 值 + " != 0)"
+		case 目 == "Int64" && 源 == "Bool":
+			return "(" + 值 + " as i64)"
+		}
+	}
+	return 值
 }

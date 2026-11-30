@@ -90,4 +90,27 @@ func rt_panic(msg string) {
 	fmt.Fprintln(os.Stderr, "运行时错误："+msg)
 	os.Exit(1)
 }
+
+func rt_text_from_i64(v int64) string { return fmt.Sprint(v) }
+
+func rt_text_from_f64(v float64) string { return fmt.Sprint(v) }
+
+func rt_text_to_i64(s string) int64 {
+	var v int64
+	fmt.Sscan(s, &v)
+	return v
+}
+
+func rt_text_to_f64(s string) float64 {
+	var v float64
+	fmt.Sscan(s, &v)
+	return v
+}
+
+func rt_bool_i64(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
 `

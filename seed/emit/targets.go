@@ -469,17 +469,19 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		c.加(指令{K: "decl", A: 名, B: c.零(t), T: t})
 		return 名, nil
 	case "cast":
+		// (cast 值 目标类型)：先算值，再按目标类型发一条 cast 指令
 		if len(n.List) >= 3 {
-			v, err := c.表达式(n.List[2])
+			v, err := c.表达式(n.List[1])
 			if err != nil {
 				return "", err
 			}
-			t := 类型串(n.List[1])
-			if t == c.类型(v) {
+			目 := 类型串(n.List[2])
+			源 := c.类型(v)
+			if 目 == 源 {
 				return v, nil
 			}
 			名 := c.新名()
-			c.加(指令{K: "decl", A: 名, B: v, T: t})
+			c.加(指令{K: "cast", A: 名, B: v, C: 目, T: 源})
 			return 名, nil
 		}
 	case "paren", "labeled":
@@ -753,4 +755,12 @@ func EmitGo(root *sir.Node) (string, error) {
 		return "", err
 	}
 	return 渲染Go(p), nil
+}
+
+// 例子集 返回可执行入口要跑的例段；没有例段时给一个空例（按零参数调用规则）。
+func 例子集(p *程序) [][]*sir.Node {
+	if len(p.例子) > 0 {
+		return p.例子
+	}
+	return [][]*sir.Node{nil}
 }
