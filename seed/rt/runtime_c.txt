@@ -50,6 +50,13 @@ SText *serica_text_from(const char *s) {
 
 long serica_text_len(SText *t) { return t ? t->len : 0; }
 
+/* 整数→文本 */
+SText *serica_text_from_int(long v) {
+    char buf[32];
+    snprintf(buf, sizeof buf, "%ld", v);
+    return serica_text_from(buf);
+}
+
 SText *serica_text_concat(SText *a, SText *b) {
     if (!a) return b;
     if (!b) return a;

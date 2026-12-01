@@ -307,7 +307,7 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 				}
 			}
 		case "break", "continue", "return-unit", "print", "lock", "unlock",
-			"chan-send", "chan-receive", "atomic-加", "atomic-换":
+			"chan-send", "chan-receive", "atomic-加", "atomic-换", "index":
 		case "unsupported":
 		default:
 			错误 = append(错误, Error{Line: 位置行(st), Message: fmt.Sprintf("未知语句「%s」", st.Head())})

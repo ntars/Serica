@@ -333,7 +333,18 @@ func (r *渲染) 发指令(条 指令) {
 			r.行("return " + 值 + ";")
 			return
 		}
-		r.行("return " + 条.A + r.分号())
+		值 := 条.A
+		// 布尔返回值不能直接写 0/1（Go/Rust 的 bool 不是整数）
+		if strings.Contains(条.T, "Bool") && (值 == "0" || 值 == "1") {
+			if r.语言 == "c" {
+				值 = 值
+			} else if 值 == "1" {
+				值 = "true"
+			} else {
+				值 = "false"
+			}
+		}
+		r.行("return " + 值 + r.分号())
 	case "retunit":
 		if r.类型(条.T) == "" {
 			r.行("return" + r.分号())
@@ -663,10 +674,14 @@ func 渲染Go(p *程序) string {
 		r.行("}")
 		r.空行()
 	}
+	var 列表全局 []string
 	for _, g := range p.全局 {
 		t := goType(g.类型)
 		if t == "" {
 			t = "int64"
+		}
+		if strings.Contains(g.类型, "list") {
+			列表全局 = append(列表全局, g.名)
 		}
 		r.行(fmt.Sprintf("var %s %s", g.名, t))
 	}
@@ -674,7 +689,7 @@ func 渲染Go(p *程序) string {
 	for _, f := range p.函数 {
 		r.发函数Go(f)
 	}
-	r.发主程序Go()
+	r.发主程序Go(列表全局)
 	return r.b.String()
 }
 
@@ -696,10 +711,13 @@ func (r *渲染) 发函数体(f *函数程序) {
 	}
 }
 
-func (r *渲染) 发主程序Go() {
+func (r *渲染) 发主程序Go(列表全局 []string) {
 	r.b.WriteString("\nfunc main() {\n")
 	r.缩++
 	p := r.程
+	for _, 名 := range 列表全局 {
+		r.行(fmt.Sprintf("%s = rt_new_list()", 名))
+	}
 	for _, 例 := range 例子集(p) {
 		r.行("{")
 		r.缩++

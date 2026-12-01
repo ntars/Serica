@@ -191,6 +191,12 @@ func (r *渲染) 发主程序C() {
 	r.行("int main(void) {")
 	r.缩++
 	p := r.程
+	// 全局列表在入口分配：全局变量默认是 NULL，不分配的话追加/下标全是空操作
+	for _, g := range p.全局 {
+		if strings.Contains(g.类型, "list") {
+			r.行(fmt.Sprintf("%s = rt_new_list();", g.名))
+		}
+	}
 	for _, 例 := range 例子集(p) {
 		r.行("{")
 		r.缩++
