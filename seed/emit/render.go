@@ -12,9 +12,10 @@ import (
 
 type 渲染 struct {
 	程   *程序
-	b    strings.Builder
+	b   strings.Builder
 	缩   int
-	语言 string
+	语言  string
+	全局集 map[string]bool // 全局名查表（全() 里做 env. 前缀替换，线性扫描对大局太慢）
 }
 
 func (r *渲染) 行(s string) {
@@ -238,12 +239,21 @@ func (r *渲染) 全(s string) string {
 			for j < len(s) && (是标识符字符(s[j]) || (s[j] >= '0' && s[j] <= '9')) && s[j] != ')' && s[j] != ']' {
 				j++
 			}
+			if j == i {
+				// 「)」「]」这类字符不算标识符首，原样输出并前进，否则会死循环
+				b.WriteByte(c)
+				i++
+				continue
+			}
 			词 := s[i:j]
-			for _, g := range r.程.全局 {
-				if g.名 == 词 {
-					词 = "env." + 词
-					break
+			if r.全局集 == nil {
+				r.全局集 = make(map[string]bool, len(r.程.全局))
+				for _, g := range r.程.全局 {
+					r.全局集[g.名] = true
 				}
+			}
+			if r.全局集[词] {
+				词 = "env." + 词
 			}
 			b.WriteString(词)
 			i = j
@@ -321,8 +331,16 @@ func (r *渲染) 发指令(条 指令) {
 	case "continue":
 		r.行("continue" + r.分号())
 	case "ret":
+		值 := 条.A
+		// 布尔返回值不能直接写 0/1（Go/Rust 的 bool 不是整数）
+		if strings.Contains(条.T, "Bool") || strings.Contains(条.T, "真假") {
+			if 值 == "0" && r.语言 != "c" {
+				值 = "false"
+			} else if 值 == "1" && r.语言 != "c" {
+				值 = "true"
+			}
+		}
 		if r.语言 == "rust" {
-			值 := 条.A
 			if rustType(条.T) == "String" {
 				if len(值) >= 2 && 值[0] == '"' {
 					值 += ".to_string()"
@@ -332,17 +350,6 @@ func (r *渲染) 发指令(条 指令) {
 			}
 			r.行("return " + 值 + ";")
 			return
-		}
-		值 := 条.A
-		// 布尔返回值不能直接写 0/1（Go/Rust 的 bool 不是整数）
-		if strings.Contains(条.T, "Bool") && (值 == "0" || 值 == "1") {
-			if r.语言 == "c" {
-				值 = 值
-			} else if 值 == "1" {
-				值 = "true"
-			} else {
-				值 = "false"
-			}
 		}
 		r.行("return " + 值 + r.分号())
 	case "retunit":
@@ -492,16 +499,33 @@ func 浮化(s string) string {
 	for i < len(s) {
 		c := s[i]
 		if c >= '0' && c <= '9' && (i == 0 || !(是标识符字符(s[i-1]))) {
+			// 注意：数字串的第一位若跟在标识符字符后面，整段数字要原样抄过去，
+			// 否则下一轮会把「96」的「6」当成新的整数字面量（u96f6 → u96.0f6）。
 			j := i
 			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
 				j++
 			}
 			if j < len(s) && s[j] == '.' {
+				// 已有小数点：整数与小数部分一起吞掉，否则 0.5 会被二次浮化成 0.5.0
+				j++
+				for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+					j++
+				}
 				b.WriteString(s[i:j])
 				i = j
 				continue
 			}
 			b.WriteString(s[i:j] + ".0")
+			i = j
+			continue
+		}
+		if c >= '0' && c <= '9' {
+			// 这个数字串跟在标识符字符后面，整段原样保留
+			j := i
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			b.WriteString(s[i:j])
 			i = j
 			continue
 		}
@@ -513,7 +537,8 @@ func 浮化(s string) string {
 
 // 是标识符字符 判断字符是否属于标识符（数字紧跟其后时不做浮点化）。
 func 是标识符字符(c byte) bool {
-	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == ')' || c == ']'
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9') || c == ')' || c == ']'
 }
 
 // rust值 给 Rust 的文本值自动加 to_string()。
@@ -853,7 +878,7 @@ func (r *渲染) 转换达(源, 目, 值 string) string {
 		case 目 == "Text" && 源 == "Float64":
 			return "rt_text_from_f64(" + 值 + ")"
 		case 目 == "Text" && 源 == "Bool":
-			return "rt_text_from_i64(rt_bool_i64(" + 值 + "))"
+			return "rt_text_from_bool(" + 值 + ")"
 		case 目 == "Int64" && 源 == "Text":
 			return "rt_text_to_i64(" + 值 + ")"
 		case 目 == "Float64" && 源 == "Text":
@@ -874,7 +899,7 @@ func (r *渲染) 转换达(源, 目, 值 string) string {
 		case 目 == "Text" && 源 == "Float64":
 			return "rt_text_from_f64(" + 值 + ")"
 		case 目 == "Text" && 源 == "Bool":
-			return "rt_text_from_i64((long long)(" + 值 + "))"
+			return "rt_text_from_bool((long long)(" + 值 + "))"
 		case 目 == "Int64" && 源 == "Text":
 			return "rt_text_to_i64(" + 值 + ")"
 		case 目 == "Float64" && 源 == "Text":
@@ -895,7 +920,7 @@ func (r *渲染) 转换达(源, 目, 值 string) string {
 		case 目 == "Text" && 源 == "Float64":
 			return "rt_text_from_f64(" + 值 + ")"
 		case 目 == "Text" && 源 == "Bool":
-			return "rt_text_from_i64(" + 值 + " as i64)"
+			return "rt_text_from_bool(" + 值 + ")"
 		case 目 == "Int64" && 源 == "Text":
 			return "rt_text_to_i64(&" + 值 + ")"
 		case 目 == "Float64" && 源 == "Text":

@@ -80,6 +80,14 @@ pub fn rt_text_from_i64(v: i64) -> String { v.to_string() }
 
 pub fn rt_text_from_f64(v: f64) -> String { v.to_string() }
 
+pub fn rt_text_from_char(v: i64) -> String {
+    char::from_u32(v as u32).map(|c| c.to_string()).unwrap_or_default()
+}
+
+pub fn rt_text_from_bool(v: bool) -> String {
+    if v { "True".to_string() } else { "False".to_string() }
+}
+
 pub fn rt_text_to_i64(s: &String) -> i64 { s.trim().parse::<i64>().unwrap_or(0) }
 
 pub fn rt_text_to_f64(s: &String) -> f64 { s.trim().parse::<f64>().unwrap_or(0.0) }

@@ -276,6 +276,8 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i8* @serica_text_from(i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_concat(i8*, i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_from_int(i64)\n")
+	m.b.WriteString("declare i8* @serica_text_from_bool(i64)\n")
+	m.b.WriteString("declare i8* @serica_text_from_char(i64)\n")
 	m.b.WriteString("declare i8* @serica_text_slice(i8*, i64, i64)\n")
 	m.b.WriteString("declare i64 @serica_text_eq(i8*, i8*)\n")
 	m.b.WriteString("declare void @serica_text_print(i8*)\n")
@@ -883,6 +885,7 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 			值 := fmt.Sprintf("%%t%d", c.模.n)
 			c.模.n++
 			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from(i8* %s)\n", 值, 指针))
+			c.寄存器[值] = "i8*"
 			return 值, nil
 		}
 	}
@@ -1059,6 +1062,7 @@ func (c *上下文) 空文本() string {
 	值 := fmt.Sprintf("%%t%d", c.模.n)
 	c.模.n++
 	c.写(fmt.Sprintf("  %s = call i8* @serica_text_from(i8* %s)\n", 值, 指针))
+	c.寄存器[值] = "i8*"
 	return 值
 }
 
@@ -1155,8 +1159,9 @@ func (c *上下文) 言类型(n *sir.Node) string {
 			return 类型串(n.List[1])
 		}
 	case "cast":
-		if len(n.List) >= 2 {
-			return 类型串(n.List[1])
+		// (cast 值 目标类型)：类型看第三个元素，不是被转换的值
+		if len(n.List) >= 3 {
+			return 类型串(n.List[2])
 		}
 	case "paren":
 		if len(n.List) >= 2 {
@@ -1203,6 +1208,8 @@ func (c *上下文) 调用类型(n *sir.Node) string {
 		return "Text"
 	case "文本化", "wen_ben_u5316", "转换文本":
 		return "Text"
+	case "字符", "zi_fu":
+		return "Text"
 	case "项数", "xiang_shu":
 		return "Int64"
 	}
@@ -1211,6 +1218,9 @@ func (c *上下文) 调用类型(n *sir.Node) string {
 
 func (c *上下文) trunc(reg string) string {
 	if !strings.HasPrefix(reg, "%") {
+		return reg
+	}
+	if c.寄存器[reg] == "i1" {
 		return reg
 	}
 	值 := fmt.Sprintf("%%c%d", c.模.n)
@@ -1519,6 +1529,22 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 	实参 := n.List[2:]
 
 	switch 名 {
+	case "字符", "zi_fu":
+		if len(实参) >= 1 {
+			v, err := c.发表达式(实参[0])
+			if err != nil {
+				return "", err
+			}
+			if c.言类型(实参[0]) == "Text" || c.寄存器[v] == "i8*" {
+				return v, nil
+			}
+			值 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_char(i64 %s)\n", 值, c.转(v, "i64")))
+			c.寄存器[值] = "i8*"
+			return 值, nil
+		}
+		return "0", nil
 	case "文本化", "wen_ben_u5316", "zhuan_huan_wen_ben", "转换文本":
 		if len(实参) >= 1 {
 			v, err := c.发表达式(实参[0])
@@ -1527,6 +1553,20 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 			}
 			if c.言类型(实参[0]) == "Text" || c.寄存器[v] == "i8*" {
 				return v, nil
+			}
+			if c.寄存器[v] == "double" || c.言类型(实参[0]) == "Float64" {
+				值 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_f64(double %s)\n", 值, c.转(v, "double")))
+				c.寄存器[值] = "i8*"
+				return 值, nil
+			}
+			if c.寄存器[v] == "i1" || c.言类型(实参[0]) == "Bool" {
+				值 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_bool(i64 %s)\n", 值, c.转(v, "i64")))
+				c.寄存器[值] = "i8*"
+				return 值, nil
 			}
 			值 := fmt.Sprintf("%%t%d", c.模.n)
 			c.模.n++
@@ -1666,6 +1706,7 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
 		c.写(fmt.Sprintf("  %s = call %s @%s(%s)\n", 值, 结果, 名, strings.Join(已发, ", ")))
+		c.寄存器[值] = 结果
 		return 值, nil
 	}
 
@@ -1690,6 +1731,7 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
 		c.写(fmt.Sprintf("  %s = call %s @%s(%s)\n", 值, 结果, 名, strings.Join(已发, ", ")))
+		c.寄存器[值] = 结果
 		return 值, nil
 	}
 
@@ -1824,7 +1866,13 @@ func (c *上下文) 发转换(n *sir.Node) (string, error) {
 	目 := c.模.ll(n.List[2].Atom)
 	源 := c.寄存器[v]
 	if 源 == "" {
+		// 字面量不走寄存器：按字形判断，别把 3.9 当成 i64
 		源 = "i64"
+		if !是整数(v) {
+			if _, err := strconv.ParseFloat(v, 64); err == nil {
+				源 = "double"
+			}
+		}
 	}
 	if 目 == 源 {
 		return v, nil
