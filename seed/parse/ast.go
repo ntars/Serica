@@ -496,6 +496,7 @@ func (s *SectionStmt) StmtKind() string { return "段" }
 
 // 赋值语句（记为）
 type AssignStmt struct {
+	Field  string // 字段名（「甲的数据」赋值时非空）
 	Target string // 标识符名
 	Index  Expr   // 索引（「甲的第1项记为…」时非空，§1.6 句 11）
 	Value  Expr   // 右侧表达式
