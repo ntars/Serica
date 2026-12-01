@@ -275,6 +275,7 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i64 @serica_text_len(i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_from(i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_concat(i8*, i8*)\n")
+	m.b.WriteString("declare i8* @serica_text_from_int(i64)\n")
 	m.b.WriteString("declare i8* @serica_text_slice(i8*, i64, i64)\n")
 	m.b.WriteString("declare i64 @serica_text_eq(i8*, i8*)\n")
 	m.b.WriteString("declare void @serica_text_print(i8*)\n")
@@ -502,6 +503,21 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		return c.发set(n)
 	case "set-index":
 		return c.发setIndex(n)
+	case "index":
+		// 输出段中的索引表达式：求值后打印（如「甲的第1项」）
+		if len(n.List) >= 3 {
+			val, err := c.发下标(n)
+			if err != nil {
+				return err
+			}
+			// 直接打印整数结果（列表元素类型为 Int64）
+			格式 := c.模.新串("%lld\n")
+			指针 := fmt.Sprintf("%%f%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = getelementptr inbounds [4 x i8], [4 x i8]* %s, i64 0, i64 0\n", 指针, 格式))
+			c.写(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, i64 %s)\n", 指针, c.转(val, "i64")))
+		}
+		return nil
 	case "if":
 		return c.发if(n)
 	case "loop":
@@ -649,8 +665,16 @@ func (c *上下文) 发setIndex(n *sir.Node) error {
 	if err != nil {
 		return err
 	}
+	// 全局列表存的是 i8* 指针，取用前必须先 load；局部变量槽本身就是指针值
+	表 := 变.槽
+	if strings.HasPrefix(表, "@g_") {
+		值 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = load i8*, i8** %s\n", 值, 表))
+		表 = 值
+	}
 	c.写(fmt.Sprintf("  call void @serica_list_set(i8* %s, i64 %s, i64 %s)\n",
-		变.槽, c.转(idx, "i64"), c.转(val, "i64")))
+		表, c.转(idx, "i64"), c.转(val, "i64")))
 	return nil
 }
 
@@ -1177,6 +1201,8 @@ func (c *上下文) 调用类型(n *sir.Node) string {
 		return "Int64"
 	case "连接", "lian_jie":
 		return "Text"
+	case "文本化", "wen_ben_u5316", "转换文本":
+		return "Text"
 	case "项数", "xiang_shu":
 		return "Int64"
 	}
@@ -1493,6 +1519,52 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 	实参 := n.List[2:]
 
 	switch 名 {
+	case "文本化", "wen_ben_u5316", "zhuan_huan_wen_ben", "转换文本":
+		if len(实参) >= 1 {
+			v, err := c.发表达式(实参[0])
+			if err != nil {
+				return "", err
+			}
+			if c.言类型(实参[0]) == "Text" || c.寄存器[v] == "i8*" {
+				return v, nil
+			}
+			值 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_int(i64 %s)\n", 值, c.转(v, "i64")))
+			c.寄存器[值] = "i8*"
+			return 值, nil
+		}
+		return "0", nil
+	case "连接", "lian_jie":
+		if len(实参) >= 2 {
+			左, err := c.发表达式(实参[0])
+			if err != nil {
+				return "", err
+			}
+			右, err := c.发表达式(实参[1])
+			if err != nil {
+				return "", err
+			}
+			值 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_text_concat(i8* %s, i8* %s)\n", 值, 左, 右))
+			c.寄存器[值] = "i8*"
+			return 值, nil
+		}
+		return "0", nil
+	case "字数", "len_text", "zi_shu":
+		if len(实参) >= 1 {
+			v, err := c.发表达式(实参[0])
+			if err != nil {
+				return "", err
+			}
+			值 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i64 @serica_text_len(i8* %s)\n", 值, v))
+			c.寄存器[值] = "i64"
+			return 值, nil
+		}
+		return "0", nil
 	case "追加", "zhui_jia", "append":
 		if len(实参) >= 2 {
 			表, err := c.发表达式(实参[0])
@@ -1646,6 +1718,17 @@ func (m *模块) 发主函数() error {
 	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry"}
 	m.b.WriteString("define i32 @main() {\n")
 	m.b.WriteString("entry:\n")
+	// 全局列表在入口分配：@g_x 声明成 i8* null，不分配的话追加/下标全是空操作
+	for _, 名 := range m.全局序() {
+		g := m.全局[名]
+		if m.槽类型(g.类型) != "i8*" || !strings.Contains(g.类型, "list") {
+			continue
+		}
+		句 := fmt.Sprintf("%%g%d", m.n)
+		m.n++
+		m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_list_new(i64 0)\n", 句))
+		m.b.WriteString(fmt.Sprintf("  store i8* %s, i8** @g_%s\n", 句, 名))
+	}
 	结果 := m.ll(规则.结果)
 	例子集 := m.例子
 	if len(例子集) == 0 {

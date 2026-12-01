@@ -26,6 +26,7 @@ type 降级 struct {
 	别名表   map[string]string
 	输入表   map[string]string // 规则输入名 → 类型
 	输入序   []string
+	全局变   map[string]bool
 }
 
 // Lower 是入口：Article → module 节点。
@@ -35,7 +36,22 @@ func Lower(art *parse.Article) *sir.Node {
 		通用结果: map[string]string{}, 通用参数: map[string][]string{}, 通用类型: map[string][]string{},
 		记录字段: map[string]map[string]string{}, 联合成员: map[string]map[string]string{},
 		别名表: map[string]string{}, 输入表: map[string]string{}}
+	d.全局变 = map[string]bool{}
 	d.收集签名(art)
+	// 设定段声明的名字是全局变量：函数体里的首次赋值必须降成 set（写全局），
+	// 不能降成 let（新建局部）——否则被提升成独立函数的分支读不到。
+	for _, sec := range art.Sections {
+		if ss, ok := sec.(*parse.SetSection); ok {
+			for _, e := range ss.Entries {
+				d.全局变[e.Name] = true
+				型 := e.TypeRef
+				if 型 == "" {
+					型 = "整数"
+				}
+				d.变量[e.Name] = 型
+			}
+		}
+	}
 	模块 := []*sir.Node{
 		sir.A("module"), sir.A("serica-v1"),
 		sir.L(sir.A("version"), sir.A("0.1.0")),
@@ -212,11 +228,21 @@ func (d *降级) 参数(ps []parse.FuncParam) *sir.Node {
 }
 
 func (d *降级) 函数(v *parse.FunctionSection) *sir.Node {
+	已定义 := 作用域{}
+	for k := range d.全局变 {
+		已定义[k] = true
+	}
+	for _, p := range v.Params {
+		已定义[p.Name] = true
+		if p.TypeRef != "" {
+			d.变量[p.Name] = p.TypeRef
+		}
+	}
 	return sir.L(
 		sir.A("func"), sir.A(d.名(v.Name)),
 		d.参数(v.Params),
 		sir.L(sir.A("result"), d.类型名(v.ResultType)),
-		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组(v.Body)...)...),
+		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...),
 	)
 }
 
@@ -271,6 +297,9 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 						结果 = p.TypeRef
 					}
 				}
+			} else {
+				// 输出段包含索引表达式（如「甲的第1项」），降级为求值后返回
+				输出名 = "" // 清空，走下面的找赋值类型分支
 			}
 		}
 	}
@@ -298,6 +327,17 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 	体 = append(体, d.语句组在(v.Body, 已定义)...)
 	if 输出名 != "" && 结果 != "空" {
 		体 = append(体, sir.L(sir.A("return"), sir.A(d.名(输出名))))
+	} else if len(art.Sections) > 0 {
+		// 输出段包含索引表达式（如「甲的第1项」），降级为求值后返回
+		for _, s := range art.Sections {
+			if os, ok := s.(*parse.OutputSection); ok && len(os.Values) > 0 {
+				if idx, ok := os.Values[0].(*parse.IndexExpr); ok {
+					列表名 := d.名(idx.Target.(*parse.IdentRef).Name)
+					下标 := d.表达式(idx.Index)
+					体 = append(体, sir.L(sir.A("index"), sir.A(列表名), 下标))
+				}
+			}
+		}
 	}
 	return sir.L(
 		sir.A("func"), sir.A("rule"),

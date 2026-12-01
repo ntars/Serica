@@ -1248,7 +1248,9 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 	case lex.TOK_的:
 		p.next()
 		if p.eat(lex.TOK_第) {
+			p.noMergeTail = true // 禁止把「项」并进下标名字
 			idx := p.parseExpr()
+			p.noMergeTail = false
 			p.expect(lex.TOK_项, "项")
 			if !p.expect(lex.TOK_记为, "记为") {
 				p.skipToSentenceEnd()
@@ -1258,9 +1260,22 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 			p.stmtEnd()
 			return &AssignStmt{Target: name, Index: idx, Value: v}, true
 		}
-		p.errorAt(p.current(), "「%s 的 …」只能以「的第 N 项记为」形式出现在句首（§1.6）", name)
-		p.skipToSentenceEnd()
-		return nil, false
+		// 字段访问：「甲的数据记为…」或「甲的数据的第1项记为…」
+		f := p.next().Literal
+		var idx Expr
+		if p.eat(lex.TOK_第) {
+			p.noMergeTail = true // 禁止把「项」并进下标名字
+			idx = p.parseExpr()
+			p.noMergeTail = false
+			p.expect(lex.TOK_项, "项")
+		}
+		if !p.expect(lex.TOK_记为, "记为") {
+			p.skipToSentenceEnd()
+			return nil, false
+		}
+		v := p.parseExpr()
+		p.stmtEnd()
+		return &AssignStmt{Target: name, Field: f, Index: idx, Value: v}, true
 	case lex.TOK_方括号开:
 		args := p.parseArgList()
 		p.stmtEnd()

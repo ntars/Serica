@@ -643,6 +643,27 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	case "插入", "cha_ru", "insert":
 		c.加(指令{K: "call", B: "rt_insert", P: 已发, T: "Unit"})
 		return "0", nil
+	case "文本化", "wen_ben_u5316", "转换文本":
+		if len(已发) >= 1 {
+			名 := c.新名()
+			c.加(指令{K: "call", A: 名, B: "rt_text_from_i64", P: 已发[:1], T: "Text"})
+			return 名, nil
+		}
+		return "\"\"", nil
+	case "连接", "lian_jie":
+		if len(已发) >= 2 {
+			名 := c.新名()
+			c.加(指令{K: "call", A: 名, B: "rt_concat", P: 已发[:2], T: "Text"})
+			return 名, nil
+		}
+		return "\"\"", nil
+	case "字数", "len_text":
+		if len(已发) >= 1 {
+			名 := c.新名()
+			c.加(指令{K: "call", A: 名, B: "rt_text_len", P: 已发[:1], T: "Int64"})
+			return 名, nil
+		}
+		return "0", nil
 	case "jie_qu", "截取":
 		if len(已发) >= 3 {
 			名 := c.新名()
