@@ -4,7 +4,7 @@
 //   - 模块级变量必须带类型标注（`计数: int = 0`），转成「设定」段
 //   - 函数必须标注参数与返回值类型
 //   - 语句：赋值、增量赋值、if/elif/else（分支内只放简单句）、while、for range/列表、
-//           return、break、continue、pass、函数调用语句
+//     return、break、continue、pass、函数调用语句
 //   - 表达式：算术、比较、and/or/not、len()、列表字面量、列表下标、list.append()
 //   - 输出：模块级恰好一个 print(expr)，转成「输出：expr。」
 package convert
@@ -16,8 +16,6 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
-
-	"serica/seed/lex"
 )
 
 const pythonDump = `import ast, json, sys
@@ -103,83 +101,16 @@ func 读PythonAST(路径 string) (节点, error) {
 	return 根, nil
 }
 
-// 字母表 把 ASCII 标识符逐字母转成汉字，保证生成的名字能通过 Serica 词法。
-var 字母表 = map[byte]string{
-	'a': "阿", 'b': "波", 'c': "次", 'd': "德", 'e': "俄", 'f': "夫", 'g': "格",
-	'h': "哈", 'i': "伊", 'j': "日", 'k': "卡", 'l': "勒", 'm': "姆", 'n': "讷",
-	'o': "哦", 'p': "坡", 'q': "奇", 'r': "尔", 's': "思", 't': "特", 'u': "乌",
-	'v': "维", 'w': "吴", 'x': "希", 'y': "尤", 'z': "兹",
-}
-
-var 序号词 = []string{"甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"}
-
-// 安全名 把候选名改成不含词表词且未被占用的名字。
-// 后缀追加消不掉前缀词（非空 → 非空甲 仍含「非」），必须整体替换。
+// 安全名 把候选名改成不含词表词且未被占用的名字（实现见 common.go）。
 func (t *py转换) 安全名(基 string) string {
-	if !含词表词(基) && !t.已用名[基] {
-		return 基
-	}
-	for i := 0; i < 200; i++ {
-		出 := "名" + 序号词[i%10] + 序号词[(i/10)%10]
-		if !t.已用名[出] && !含词表词(出) {
-			return 出
-		}
-	}
-	return "名甲甲" + 序号词[len(t.已用名)%10]
+	return 安全名(基, t.已用名)
 }
-
-// 含词表词 判断名字里是否出现任一词表词。词法按长优先切词，
-// 名字只要「包含」词表词就会被切开（如 非空 → 非 + 空），所以必须按子串判定。
-func 含词表词(名 string) bool {
-	for w := range 词表词集 {
-		if w != "" && strings.Contains(名, w) {
-			return true
-		}
-	}
-	return false
-}
-
-// 词表词集 用于名字防御：转换出的标识符不得等于词表词（§8.5 硬约束）。
-var 词表词集 = func() map[string]bool {
-	m := make(map[string]bool)
-	for _, w := range lex.WordList() {
-		m[w] = true
-	}
-	return m
-}()
 
 // 全局变量 从函数局部提升到篇级的变量。
 type 全局变量 struct {
 	Python名 string
-	全局名   string
-	类型     string
-}
-
-// 汉字化 纯转换：把 Python 标识符转成汉字形式，不登记、不去重。
-func 汉字化(名 string) string {
-	var b strings.Builder
-	for i := 0; i < len(名); i++ {
-		c := 名[i]
-		if c == '_' {
-			b.WriteString("_")
-			continue
-		}
-		if c >= 'A' && c <= 'Z' {
-			c = c - 'A' + 'a'
-		}
-		if 汉, ok := 字母表[c]; ok {
-			b.WriteString(汉)
-			continue
-		}
-		if c >= '0' && c <= '9' {
-			b.WriteRune(rune(0xFF10) + rune(c-'0'))
-			continue
-		}
-		if c >= 0x80 {
-			b.WriteByte(c) // 汉字等多字节 UTF-8 原样保留
-		}
-	}
-	return b.String()
+	全局名     string
+	类型      string
 }
 
 // 译名 把 Python 标识符翻成 Serica 标识符（汉字 + 下划线，必要时加序号去重）。
@@ -268,7 +199,7 @@ type py转换 struct {
 	// 函数局部变量一律提升为篇级全局变量（§1.9：Serica 分支内只许简单句，
 	// 含容器段的分支会被提升成函数，函数看不到外层局部变量——只有全局能跨段通信）
 	局部名   map[string]string // 当前函数：Python 原名 → 全局名
-	全局局部  []全局变量         // 提升出的全局变量
+	全局局部  []全局变量            // 提升出的全局变量
 	全局局部型 map[string]string
 	全局局部属 map[string]string // Python 原名 → 所属函数
 }
@@ -338,6 +269,10 @@ func (t *py转换) 转换(根 节点) (string, error) {
 				}
 				t.输出式 = 式
 				t.已见输出 = true
+				for _, 临时 := range t.前置 {
+					规则体.WriteString(临时)
+				}
+				t.前置 = nil
 				规则体.WriteString(输出变量 + "记为" + 式 + "。\n")
 				continue
 			}
@@ -704,11 +639,23 @@ func (t *py转换) 语句(n 节点) (string, error) {
 	case "Pass":
 		return "", nil
 	case "While":
-		return t.循环(n)
+		文本, err := t.循环(n)
+		if err != nil {
+			return "", err
+		}
+		return t.收("前置", strings.TrimSuffix(文本, "\n")), nil
 	case "For":
-		return t.遍历(n)
+		文本, err := t.遍历(n)
+		if err != nil {
+			return "", err
+		}
+		return t.收("前置", strings.TrimSuffix(文本, "\n")), nil
 	case "If":
-		return t.条件(n)
+		文本, err := t.条件(n)
+		if err != nil {
+			return "", err
+		}
+		return t.收("前置", strings.TrimSuffix(文本, "\n")), nil
 	}
 	return "", fmt.Errorf("不支持的语句 %s（第 %d 行）", n.类(), 行号(n))
 }
@@ -743,6 +690,10 @@ func (t *py转换) 赋值(n 节点) (string, error) {
 		if isLiteralNumber(下标) {
 			return t.收("前置", 容器+"的第"+加一(下标)+"项记为"+值+"。"), nil
 		}
+		// 复合下标先落临时变量，否则「加上1」会粘到表达式末尾（见 Subscript 分支）。
+		if !是简单标识符(下标) {
+			下标 = t.记临时(下标)
+		}
 		return t.收("前置", 容器+"的第"+下标+"加上1项记为"+值+"。"), nil
 	}
 	名 := t.译名(目标[0].串("id"))
@@ -763,11 +714,23 @@ func (t *py转换) 赋值(n 节点) (string, error) {
 
 // 循环 把 while 翻成「循环：只要…。」
 func (t *py转换) 循环(n 节点) (string, error) {
+	前半 := t.前置
+	t.前置 = nil
 	条件, err := t.表达式(n.子("test"))
 	if err != nil {
 		return "", err
 	}
+	重算 := t.前置
+	t.前置 = 前半
+	if len(重算) > 0 && 含跳过(n.列表("body")) {
+		return "", fmt.Errorf("第 %d 行的 while：循环条件里有括号运算，循环体又用了 continue——"+
+			"条件只能靠临时变量在段尾重算，continue 会跳过重算（§1.7.4 没有括号）。"+
+			"请把条件先算进一个变量，或改写循环", 行号(n))
+	}
 	var b strings.Builder
+	for _, s := range 重算 {
+		b.WriteString(s)
+	}
 	b.WriteString("循环：只要" + 条件 + "。\n")
 	for _, 句 := range n.列表("body") {
 		文本, err := t.语句(句)
@@ -775,6 +738,10 @@ func (t *py转换) 循环(n 节点) (string, error) {
 			return "", err
 		}
 		b.WriteString(文本)
+	}
+	// 条件里的临时变量每轮都要重算，放段尾就是下一轮判断用的值。
+	for _, s := range 重算 {
+		b.WriteString(s)
 	}
 	b.WriteString("段结束。\n")
 	return b.String(), nil
@@ -812,6 +779,23 @@ func (t *py转换) 遍历(n 节点) (string, error) {
 	return b.String(), nil
 }
 
+// 含跳过 判断循环体里有没有 continue（continue 会跳过段尾的条件重算）。
+func 含跳过(体 []节点) bool {
+	for _, n := range 体 {
+		switch n.类() {
+		case "Continue":
+			return true
+		case "If", "While", "For":
+			for _, k := range []string{"body", "orelse"} {
+				if 含跳过(n.列表(k)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // 语句组 翻译一串语句。
 func (t *py转换) 语句组(体 []节点) string {
 	var b strings.Builder
@@ -832,6 +816,9 @@ func (t *py转换) 条件(n 节点) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 条件式里的临时变量要留到外层拼装，别被分支语句的重置冲掉
+	前半 := t.前置
+	t.前置 = nil
 	真支, err := t.支(n.列表("body"))
 	if err != nil {
 		return "", err
@@ -846,39 +833,13 @@ func (t *py转换) 条件(n 节点) (string, error) {
 			return "", err
 		}
 	}
+	t.前置 = 前半
 	if 假支 == "" {
 		// Serica 的条件句必须有「否则」分支：补一个空的自我赋值占位
 		t.需要占位 = true
 		return "如果" + 条件 + "，" + 真支 + "；否则，" + 占位名 + "记为" + 占位名 + "。\n", nil
 	}
 	return "如果" + 条件 + "，" + 真支 + "；否则，" + 假支 + "。\n", nil
-}
-
-// 加一 把半角数字字面量字符串加一并返回半角文本（§8.4：索引基数 +1）。
-func 加一(字面 string) string {
-	n := 0
-	for i := 0; i < len(字面); i++ {
-		c := 字面[i]
-		if c < '0' || c > '9' {
-			return 字面
-		}
-		n = n*10 + int(c-'0')
-	}
-	return fmt.Sprintf("%d", n+1)
-}
-
-// isLiteralNumber 判断字符串是否仅为纯数字字面量（如 "0", "123"）。
-func isLiteralNumber(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // 下标 变量下标后面紧跟「项」会被词法合并成一个标识符，用「加上0」断开。
@@ -944,17 +905,83 @@ func (t *py转换) 简单支(体 []节点) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		文本 = strings.TrimSpace(文本)
-		文本 = strings.TrimSuffix(文本, "。")
-		if 文本 == "" {
-			continue
+		// 一句可能带前置临时句（多行），每行都是独立简单句，
+		// 分支里要按「，」平铺开，不能把换行留在「如果…，…；否则，…。」中间。
+		for _, 行 := range strings.Split(文本, "\n") {
+			行 = strings.TrimSpace(行)
+			行 = strings.TrimSuffix(行, "。")
+			if 行 == "" {
+				continue
+			}
+			段 = append(段, 行)
 		}
-		段 = append(段, 文本)
 	}
 	if len(段) == 0 {
 		return "", fmt.Errorf("分支体不能为空")
 	}
 	return strings.Join(段, "，"), nil
+}
+
+// 优先 返回二元算符的结合优先级（§1.7）：乘除取余 2，加减 1，其余 0。
+func 优先(类 string) int {
+	switch 类 {
+	case "Mult", "Div", "FloorDiv", "Mod":
+		return 2
+	case "Add", "Sub":
+		return 1
+	}
+	return 0
+}
+
+// 子式 翻一个子表达式；优先级不够就先记进临时变量——Serica 没有表达式括号（§1.7.4）。
+func (t *py转换) 子式(n 节点, 上层 int, 右侧 bool, 算符 string) (string, error) {
+	式, err := t.表达式(n)
+	if err != nil {
+		return "", err
+	}
+	需提升 := false
+	switch n.类() {
+	case "BinOp":
+		级 := 优先(n.子("op").类())
+		if 级 < 上层 {
+			需提升 = true
+		} else if 级 == 上层 && 右侧 && (算符 == "减去" || 算符 == "除以" || 算符 == "取余") {
+			需提升 = true
+		}
+	case "UnaryOp":
+		if 上层 > 0 {
+			需提升 = true
+		}
+	}
+	if !需提升 {
+		return 式, nil
+	}
+	return t.记临时(式), nil
+}
+
+// 记临时 把中间式记进临时全局变量，返回变量名。
+func (t *py转换) 记临时(式 string) string {
+	名 := t.新临时名()
+	类 := t.推断(式)
+	if 类 == "" || 类 == "空" {
+		类 = "整数"
+	}
+	t.变量类型[名] = 类
+	t.全局局部 = append(t.全局局部, 全局变量{Python名: 名, 全局名: 名, 类型: 类})
+	t.前置 = append(t.前置, 名+"记为"+式+"。\n")
+	return 名
+}
+
+// 新临时名 生成不重名的临时变量名（汉字前缀 + 干支序号，标识符里不许出现数字）。
+func (t *py转换) 新临时名() string {
+	for i := 0; ; i++ {
+		名 := "临时" + 序号词[i%10] + 序号词[(i/10)%10]
+		if t.已用名[名] {
+			continue
+		}
+		t.已用名[名] = true
+		return 名
+	}
 }
 
 func (t *py转换) 算符(op 节点) string {
@@ -1017,21 +1044,23 @@ func (t *py转换) 表达式(n 节点) (string, error) {
 	case "Name":
 		return t.译名(n.串("id")), nil
 	case "BinOp":
-		左, err := t.表达式(n.子("left"))
+		算符 := t.算符(n.子("op"))
+		级 := 优先(n.子("op").类())
+		左, err := t.子式(n.子("left"), 级, false, 算符)
 		if err != nil {
 			return "", err
 		}
-		右, err := t.表达式(n.子("right"))
+		右, err := t.子式(n.子("right"), 级, true, 算符)
 		if err != nil {
 			return "", err
 		}
 		if 调试 {
 			fmt.Fprintf(os.Stderr, "BINOP 左=%q 类型=%q 局部=%v\n", 左, t.类型(左), t.局部类型)
 		}
-		if n.子("op").类() == "Add" && t.类型(左) == "文本" {
+		if n.子("op").类() == "Add" && t.推断(左) == "文本" {
 			return 左 + "连接" + 右, nil
 		}
-		return 左 + t.算符(n.子("op")) + 右, nil
+		return 左 + 算符 + 右, nil
 	case "BoolOp":
 		var 段 []string
 		for _, v := range n.列表("values") {
@@ -1098,6 +1127,11 @@ func (t *py转换) 表达式(n 节点) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// 下标若不是单个标识符，必须先落进临时变量：
+		// 「的第甲加上1项」里的「加上1」会粘到复合式末尾（甲加上1加上1项 = 下标+2）。
+		if !是简单标识符(下标) {
+			下标 = t.记临时(下标)
+		}
 		return 基 + "的第" + 下标 + "加上1项", nil
 	case "Call":
 		函 := n.子("func")
@@ -1128,11 +1162,24 @@ func (t *py转换) 表达式(n 节点) (string, error) {
 				return "文本化【" + 式 + "】", nil
 			case "int":
 				实参 := n.列表("args")
+				if len(实参) != 1 {
+					return "", fmt.Errorf("int 只支持一个参数（第 %d 行）", 行号(n))
+				}
 				式, err := t.表达式(实参[0])
 				if err != nil {
 					return "", err
 				}
 				return "转换〈整数〉【" + 式 + "】", nil
+			case "float":
+				实参 := n.列表("args")
+				if len(实参) != 1 {
+					return "", fmt.Errorf("float 只支持一个参数（第 %d 行）", 行号(n))
+				}
+				式, err := t.表达式(实参[0])
+				if err != nil {
+					return "", err
+				}
+				return "转换〈小数〉【" + 式 + "】", nil
 			}
 			var 实参 []string
 			for _, a := range n.列表("args") {
@@ -1155,6 +1202,10 @@ func (t *py转换) 推断(式 string) string {
 		return "文本"
 	case strings.HasPrefix(式, "转换〈文本〉"):
 		return "文本"
+	case strings.HasPrefix(式, "转换〈小数〉"):
+		return "小数"
+	case strings.HasPrefix(式, "转换〈整数〉"):
+		return "整数"
 	case strings.HasPrefix(式, "列表【"):
 		return "列表〈整数〉"
 	case strings.HasSuffix(式, "的字数"), strings.HasSuffix(式, "的项数"):
@@ -1167,7 +1218,7 @@ func (t *py转换) 推断(式 string) string {
 			return 类
 		}
 	}
-	if strings.Contains(式, "连接") {
+	if strings.Contains(式, "连接") || strings.Contains(式, "文本化【") {
 		return "文本"
 	}
 	if i := strings.IndexAny(式, "加减乘除取"); i > 0 {
@@ -1194,7 +1245,7 @@ func (t *py转换) 类型(式 string) string {
 			return 类
 		}
 	}
-	if strings.HasPrefix(基, "「") {
+	if strings.HasPrefix(基, "「") || strings.HasPrefix(基, "文本化【") {
 		return "文本"
 	}
 	if strings.HasSuffix(基, "的字数") {

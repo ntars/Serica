@@ -124,3 +124,78 @@
 - T-M6-03 异常与 Result（`runtime_c.txt` 异常段）：`SericaTry` + `SERICA_TRY` 宏（setjmp 必须在调用方帧，否则 longjmp 跳死帧）、`serica_throw/try_pop/current_error`；`SericaResult`（ok/值/错误 + is_ok/value/error）。
   - 证据：`tests/运行时/异常_压力.c` 三层嵌套 try：中层接住→外层接住，层数=110；栈展开后错误文本为「外层错误」；未捕获异常退出码 70；Result 成功/失败两路断言通过。
 - M6 门（G6 内存与并发）：`go test ./seed/rt/` 全 PASS（GC 压力、百万协程、切换基准、异常运行时），`./serica gate` ALL PASS。
+
+## M7 进度：转换器（T-M7-01 Python 前端）
+- `seed/convert/python.go`：调用 CPython `ast` 取 JSON 树（`python3 -c` 内嵌 dump 脚本），再把 AST 翻成 Serica 源码。覆盖：模块级带标注变量（→「设定」段）、函数（参数/结果类型）、赋值/增量赋值/下标赋值、if/else、while、for range、break/continue/pass、return、append、用户函数调用；表达式覆盖算术/比较/and-or-not/len()/列表字面量与下标/类型转换。
+- 无括号规则（§1.7.4）的三处落地：
+  - 低优先级子式先 `记临时`（乘除 > 加减；`减去/除以/取余` 右侧同级也提升）。
+  - 下标表达式必须是简单标识符或数字字面量，复合下标（如 `扫描下标 + 1`）先落临时变量，否则「的第…加上1项」的「加上1」会粘到表达式末尾（指数变成 +2）。
+  - while 条件里的临时变量在段首与段尾各算一次；循环体含 `continue` 时直接报错而不是生成错码。
+  - 分支体多句按「，」平铺（`简单支` 现在会拆开带前置临时句的多行语句），否则「如果…，…；否则，…。」被换行截断（E2005/E2024）。
+- 跨目标语义修补（四目标一致性暴露）：
+  - `并且/或者` 在三地址层改为真短路（`短路`：先 decl 结果=左，再 `if 左`（或 `if !左`）只求值右侧并回写）——之前是两面都求值，`i<n and 表[i]>x` 会先越界。
+  - `Bool → Text` 改走新增的 `rt_text_from_bool`（Go/C/Rust 运行时都补了），输出 True/False 与 CPython 一致。
+  - `ret` 渲染：Bool 返回值补 0/1→false/true（含「真假」类型名），修掉 Rust 的 E0308。
+  - `文本化` 在三地址层按实参类型选 `rt_text_from_i64/f64/bool`。
+- 样本（`tests/转换/python/`，均 ≥100 行）：`成绩.py`(144)、`排序.py`(171)、`素数.py`(126)；另有 `优先级.py`(36)、`统计.py`(70) 作小样例。
+- 证据（T-M7-01 判据：3 个 ≥100 行程序转换后行为与原程序逐字节一致）：
+  - `go test ./seed/convert/ -run TestPython前端四目标一致 -v` → 5 个样本 × 4 目标（llvm-ir/go/c/rust）全 PASS（8.8s）
+  - 手工：`python3 tests/转换/python/排序.py` 对比四目标产物 → 全部 `有序=True,命中=20,落空=-1,众数=0,均值=19,比较=1600,交换=375`
+  - `go test ./...` → 全 PASS
+
+## M7 进度：转换器（T-M7-02 C 前端）
+- `seed/convert/c.go`（词法 + 递归下降语法 → C AST）、`seed/convert/cemit.go`（语句/声明/名字与程序骨架）、`seed/convert/cexpr.go`（表达式、printf、函数发射）。**全自写解析器，不调用任何外部 C 编译器做语法分析**；`seed/main.go` 的 `cmdConvert` `case "c"` 接上 `convert.ConvertC`。
+- `seed/convert/common.go`：把 T-M7-01 里的纯命名辅助抽出来共享（`字母表`/`序号词`/`安全名`/`含词表词`/`词表词集`/`汉字化`/`加一`/`isLiteralNumber`/`是简单标识符`），`py转换.安全名` 改成薄包装，Python 行为不变（回归测试通过）。
+- 支持子集（覆盖三份样本的全部构造）：
+  - 类型：`int/long/short/unsigned/signed/char/float/double/_Bool/void`，`const/static/extern/register` 修饰忽略；`char*` 与文本字面量 → `文本`，`char` 标量 → `整数`（C 的 char 本就是整型）。
+  - 声明：全局与函数局部标量、一维/多维整型数组（多维按行展平成一维 `列表〈整数〉`，下标用临时变量算成 `i*n+j` 再 `的第…加上1项`）；`= {…}` 初值表、`= 0`/无初值（统一先「清空」再追加零）。
+  - 语句：复合语句、声明、表达式语句、`if/else`（含 else-if 链）、`while`、`for`（脱糖成初始化 + `循环：只要`）、`do-while`（脱糖成 `循环：只要真` + 尾部 `如果…，停止循环`）、`break/continue`、`return`。
+  - 表达式：整/小数/字符/文本字面量、标识符、数组下标、函数调用（值位置与语句位置）、赋值与复合赋值、`++/--`、算术 `+ - * / %`、比较、`&& || !`、`<< >>`、三目、强制转换 `(int)/(double)/(char)`。
+  - `printf`：`%d %i %u %s %c %f %%`，支持 `-`/`0` 标志、宽度、`%.Nf` 精度；`puts`、`putchar` 也支持。
+- 关键设计：
+  - **无括号**（§1.7.4）：低优先级子式与复合下标一律 `记临时`；三目落成「如果…，临记为A；否则，临记为B。」。
+  - **下标 1 基**（§8.4/§8.6）：`a[i]` → `表的第i加上1项`；下标不是简单标识符/字面量时先落临时，否则「加上1」会粘到表达式末尾。
+  - **printf → 输出值累积**：所有 printf 翻成 `输出值记为输出值连接「…」连接文本化【…】…。`，整个程序只有一个 `输出：输出值。`；`\n` 靠新补的 `字符【10】`；末尾再按「最后一个字符是不是换行」决定是否 `截取【输出值、1、长】` 掐掉一个，抵消 `输出：` 自动补的那个换行。
+  - **`%f` 定点格式化**：四目标的 `文本化【小数】` 结果不一致（llvm 给 `1.0`、其他给 `1`；C 运行时是 `%g` 只有 6 位有效数字），所以完全不用它——改在生成的程序里内联 `定点(值, 位数)` 辅助函数：符号 + 绝对值 + 乘 10 的幂取整 + 逐位补零，全程整数运算，四目标逐字节一致。
+  - **变量一律提升为篇级全局**（沿用 T-M7-01 的理由）：分支里含容器段时整块会提升成独立函数，只有全局能跨段；所以 C 函数形参在函数首行拷进 `函数名_形参` 全局副本（Serica 禁止给参数重新赋值 §1.9.2）。
+  - **容器段 3 层上限**（§1.5.2，「函数/规则」段本身算一层）：`循环深度` 从 1 起算，超过就把整个循环提升成 `函数：轮X`；分支体含嵌套控制流时提升成 `函数：块X`（块里有 `break/continue/return` 就明确报错，提升后语义会变）。
+  - **守卫句摊平**：`if (c) return x; else …` 这种形态不提升，直接落成 Serica 的守卫句 `如果c，返回x。`（§1.6 句式 3 允许省略「否则」），else-if 链于是变成一串顺序守卫句——`gradeOf/gradeLetter` 这类教科书写法因此不用提升函数。
+  - **逻辑取反结构化**：`!x` 在 `if/while` 里不发射 `不是`/`等于假`（两个后端都会生成非法比较），而是把条件与分支对调（`取反` 只处理 `!`/比较符互换/德摩根）；取反用在值位置时明确报错。
+  - **混合数值类型**：整数与小数混算/比较时，整型一侧先 `转换〈小数〉【…】`（Rust 不做隐式提升）。
+  - **明确报错的构造**：`switch/goto/struct/union/typedef/枚举`、指针运算与非 `char*` 指针、数组形参、`scanf/gets/getchar/fgets`、`sizeof`、`& | ^ ~`（llvm-ir 把按位与/或当加减，四目标不一致）、浮点数组与字符数组（Serica 列表元素是 64 位整数、文本不可变）、带参宏与 `#if/#ifdef`、非字面量格式串、`%x/%e/%g` 等格式、递归函数（局部变量是全局，各层调用互相覆盖）。错误一律带行号。
+- 顺带修掉的编译器 bug（都是四目标一致性挡出来的）：
+  1. `字符` 内建（§1.8.1.1）四后端全线未实现：补 `serica_text_from_char`/`rt_text_from_char` 运行时（C 侧手写 UTF-8 编码）、`targets.go` 与 `emit.go` 的调用与类型推断、LLVM 声明。
+  2. `cast` 的结果名没登记类型、`言类型` 的 `cast` 分支读错了元素（读被转换值而不是目标类型）→ `(double)a / (double)b` 在 Go/Rust/LLVM 侧退化成整数除法。
+  3. Rust `浮化` 把 `0.5` 变成 `0.5.0`（小数点后又浮点化小数部分），并把 `u96f6dian` 这类标识符里的数字串当字面量插 `.0`（`u96.0f6dian`）。
+  4. `全()` 遇到 `)`/`]` 这类字符原地打转（Rust 目标整程序卡死）：加「不前进就前进一字节」兜底 + 全局名查表（原来每个记号线性扫一遍全局，大局 O(n²)）。
+  5. `汉字化` 把名字里的数字换成全角数字，而词法 E1004 不允许标识符含全角数字 → 改成汉字数字（`det3` → `德俄特三`）。
+- 样本（`tests/转换/c/`，均 ≥200 行）：`排序统计.c`(246)、`矩阵运算.c`(247)、`成绩报表.c`(251)。覆盖数组（含 2-D）、三层循环、函数与形参、if/else-if/else、整数与浮点、`%d %4d %2d %-8d %8.2f %.2f %.4f %c %s`、`break/continue`、`do-while`、`while` 合取条件。
+- 证据（T-M7-02 判据：3 个 ≥200 行 C 程序转换后与 `cc -O0 -std=c11` 的原程序逐字节一致）：
+  - `wc -l tests/转换/c/*.c` → 246 / 247 / 251
+  - `go test ./seed/convert/ -run TestC前端四目标一致 -v` → `成绩报表`/`排序统计`/`矩阵运算` × 4 目标（llvm-ir/go/c/rust）全 PASS（7.6s）
+  - `go test ./seed/convert/ -run TestC前端明确报错 -v` → 10 类不支持构造全部给出带行号的「转换失败」错误 PASS
+  - `go test ./...` → 全 PASS（T-M7-01 的 Python 前端 5 样本 × 4 目标仍全绿）
+  - `./serica gate` → 六项 ALL PASS；`./serica test tests/一致性/` → 通过 112/112
+- 手工对照（可复核）：`cc -O0 -std=c11 -o /tmp/a tests/转换/c/排序统计.c && /tmp/a > want.txt`，再把 `./serica convert c tests/转换/c/排序统计.c -o p.serica` 的产物分别 `./serica build p.serica --target {llvm-ir,go,c,rust}` 运行后 `cmp want.txt got.txt` → 四份全部 0 差异。
+
+### M7 进度：转换器（T-M7-03 JS 前端）
+
+- 新增 `seed/convert/js.go`（词法 + 递归下降语法 + `ConvertJS`）、`jsemit.go`（变量提升/类型不动点推断/语句与容器段提升/辅助函数库）、`jsexpr.go`（表达式、输出缓冲、Math 与 parseInt）、`js_e2e_test.go`。只新建文件，未触碰 main.go / emit / rt。
+- 支持：let/const/var（含无初值、多声明）、赋值与复合赋值、++/--、if/else-if/else、while、for(;;)、for...of、break/continue、非递归函数、return、console.log 多参、算术/比较/===/!== 与短路 && ||、三目、数组字面量与下标读写、push/pop/length、Math.floor/ceil/round/trunc/abs/max/min、Number.parseInt/isInteger、String()、字符串拼接与 .length。
+- 明确报错（带行号，前缀「转换失败」）：class、箭头函数、try/catch、switch、对象字面量、new、正则、async/await、JSON、递归、模板字符串、for...in、do-while、浮点数组、文本数组、科学计数法、null/undefined、未定义函数、未支持方法、** 幂、展开运算符。
+- 设计（沿用 T-M7-01/02）：变量全部提升篇级全局，形参拷进「函数名_形参本」；全程一条 `输出：`，console.log 进文本缓冲，末尾按末字符是否换行截一个；小数不用 文本化（llvm-ir 会打 2.0），自写 数转文 做「最短可还原位数 + 邻值取最近」；!x 结构化对调，值位置用 取非；容器段超 3 层把循环提升成 轮X（提升后按函数算一层重新脱糖，否则对循环会丢更新）。
+- 绕开的后端坑（均在转换器侧规避）：`x记为真/假` 在 Go/Rust 生成 `=1` 编不过 → 用 `1等于1/1等于2`；裸布尔全局做条件在 Rust 缺 env. 前缀 → 过 `显隐【】`；`并且/或者` 用于值位置在 llvm-ir trunc i64→i1 编不过 → 改显式分支并保住短路；`返回列表` 在 Rust 是 LList move 错、改列表形参缺 mut → 样本改为数组只在规则段原地操作、函数只读数组。
+- 限制：小数打印保证 ≤15 位有效数字可还原的值（100/7 这类长尾末位可能差 1；|x|≥1e15、<1e-6 不在范围内）；Go 目标对字面量做任意精度常量折叠，浮点表达式需经变量中转（样本已遵守）；数组按值语义。
+- 样本（`tests/转换/js/`）：`成绩报表.js`(101)、`排序统计.js`(128)、`矩阵运算.js`(116)，覆盖函数/数组/三层循环提升/浮点均值/文本拼接/break-continue/二分查找/矩阵乘法。
+- 证据：`go test ./seed/convert/ -run TestJS前端四目标一致 -v` → 3 样本 × 4 目标（llvm-ir/go/c/rust）全 PASS，node 输出 482/619/377 字节逐字节一致；`-run TestJS前端明确报错` → 22 类构造全给出带行号错误；`go vet ./seed/convert/` 退出 0；`./serica gate` 六项 ALL PASS；`go test ./...` 全绿。
+
+### M7 进度：转换器（T-M7-04 Go 前端）
+
+- 新增 `seed/convert/golang.go`（入口 `ConvertGo`、`go/parser`+`go/ast`+`go/types` 取树）、`golang_emit.go`（语句发射/容器段提升/辅助函数库）、`golang_expr.go`（表达式与优先级、fmt 输出缓冲与格式串解析）、`golang_e2e_test.go`。只新建文件，未触碰 main.go / emit / rt。
+- 支持：package main/import（fmt/math/sort/strings 白名单）、顶层 var/const、func 声明（非递归）、:= 与 =、if/else if/else、for（三形式、for range 数组）、break/continue、return、切片字面量与下标读写、len、append、算术/比较/逻辑（&& || ! 短路）、%、int/int 整数除法、float64 运算、switch（表达式 switch，各 case 为常量）。
+- 明确报错（带行号）：map、结构体/类型声明、goroutine/channel、指针/取地址、defer、闭包、多返回值、error、sort.Slice（带闭包 API）、递归函数、按位与/或/异或、浮点直接输出、非字面量格式串、空白导入、非白名单包、切片表达式 a[i:j]、方法（接收者）、文本/整型 range、定长数组、文本下标、%v 打小数、fallthrough、goto、没有 func main、切片整体赋值、程序没有输出、输出末尾没有换行、嵌套过深且块内含 return。
+- 设计（沿用 T-M7-01/02）：变量全部提升篇级全局，形参首行拷进 `函数名_形参` 全局副本；全程一条 `输出：`，fmt.Println/Printf/Print 进文本缓冲，末尾按末字符是否换行截一个；小数不用 文本化（四后端不一致），用内联 `定点(值,位数)` 辅助函数；!x 结构化对调，值位置用 取非；容器段超 3 层把循环提升成 轮X、分支提升成 块X；`if c { return x }` 走守卫句 `如果c，返回x。`；for 的 continue 语义通过「循环续行」栈在 continue 处就地补一句再 `跳过本次。`。
+- 绕开的后端坑（均在转换器侧规避）：`x 记为假。` 在 Go/Rust 生成 `x = 0` → 改发 `0大于1`/`1大于0`；Rust 对「如果<裸名>」不做 env. 前缀 → 裸真假条件改发 `转换〈整数〉【名】等于1`；llvm-ir 对「返回 <文本比较>」多套一次 trunc → 文本相等走 同文/异文 辅助函数，真假返回值先落临时变量。
+- 限制：小数只能经 %.Nf 输出（文本化【小数】四后端不一致，Go 又是最短往返表示）；文本大小比较只支持等于/不等于；make 只能在 var/:= 初值位置；列表形参只读。
+- 样本（`tests/转换/go/`，均 ≥100 行）：`统计排序.go`(216)、`矩阵运算.go`(219)、`成绩报表.go`(210)，覆盖冒泡/逐位排序、二分与线性查找、逆序、判有序、中位数、文本 switch、%.2f、sort.Ints、4×4 矩阵转置/相乘（三层循环→自动提升）/迹/判单位/判对称、%-6s %5d %7.2f 排版、strings.Repeat 条形图/星级、Contains/HasPrefix/HasSuffix、%t %v %c。
+- 证据：`go test ./seed/convert/ -run TestGo前端四目标一致 -v` → 4 样本（冒烟 + 3 个 ≥100 行）× 4 目标（llvm-ir/go/c/rust）全 PASS（8.5s）；`-run TestGo前端明确报错` → 27 类构造全给出带行号错误 PASS；`go vet ./seed/convert/` 退出 0；`./serica gate` 六项 ALL PASS；`go test ./...` 全绿（含 T-M7-01/02/03 回归）。

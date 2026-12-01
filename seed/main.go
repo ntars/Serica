@@ -1007,11 +1007,11 @@ func cmdConvert(args []string) {
 	case "python", "py":
 		源码, err = convert.ConvertPython(文件)
 	case "c":
-		err = fmt.Errorf("C 前端尚未实现（T-M7-02）")
+		源码, err = convert.ConvertC(文件)
 	case "js", "javascript":
-		err = fmt.Errorf("JS 前端尚未实现（T-M7-03）")
+		源码, err = convert.ConvertJS(文件)
 	case "go":
-		err = fmt.Errorf("Go 前端尚未实现（T-M7-04）")
+		源码, err = convert.ConvertGo(文件)
 	default:
 		err = fmt.Errorf("不支持的语言：%s", 语言)
 	}

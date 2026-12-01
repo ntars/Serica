@@ -32,13 +32,13 @@ type 程序 struct {
 }
 
 type 函数程序 struct {
-	名      string
-	参数    []字段
-	结果    string
-	指令    []指令
-	局部    []字段
-	含循环  bool
-	文本文  []string
+	名   string
+	参数  []字段
+	结果  string
+	指令  []指令
+	局部  []字段
+	含循环 bool
+	文本文 []string
 }
 
 // 编译到三地址 把模块翻成 程序。
@@ -144,10 +144,10 @@ func (p *程序) 发函数(f *函数, 泛型 bool) error {
 
 // 三地址 是把语句翻成指令的上下文。
 type 三地址 struct {
-	程   *程序
-	函   *函数程序
+	程  *程序
+	函  *函数程序
 	变量 map[string]string
-	n    int
+	n  int
 }
 
 func (c *三地址) 新名() string {
@@ -482,6 +482,8 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			}
 			名 := c.新名()
 			c.加(指令{K: "cast", A: 名, B: v, C: 目, T: 源})
+			// 结果名必须登记类型：后续二元指令靠它决定结果类型
+			c.变量[名] = 目
 			return 名, nil
 		}
 	case "paren", "labeled":
@@ -514,6 +516,10 @@ func (c *三地址) 二元(n *sir.Node) (string, error) {
 		return "0", nil
 	}
 	op := n.List[1].Atom
+	// 并且/或者 必须短路（§1.7.4）：右侧只在需要时求值。
+	if op == "and" || op == "并且" || op == "or" || op == "或者" {
+		return c.短路(n, op)
+	}
 	左, err := c.表达式(n.List[2])
 	if err != nil {
 		return "", err
@@ -576,6 +582,31 @@ func (c *三地址) 二元(n *sir.Node) (string, error) {
 	return 名, nil
 }
 
+// 短路 把「并且」「或者」发成条件分支：右侧只在左侧不够用时才求值（§1.7.4）。
+// 结果落在 Bool 临时变量里，两个分支各自只写一次。
+func (c *三地址) 短路(n *sir.Node, op string) (string, error) {
+	左, err := c.表达式(n.List[2])
+	if err != nil {
+		return "", err
+	}
+	名 := c.新名()
+	c.变量[名] = "Bool"
+	c.加(指令{K: "decl", A: 名, B: 布尔字面(左), T: "Bool"})
+	是或 := op == "or" || op == "或者"
+	条件 := 名
+	if 是或 {
+		条件 = "!" + 名
+	}
+	c.加(指令{K: "if", A: 条件})
+	右, err := c.表达式(n.List[3])
+	if err != nil {
+		return "", err
+	}
+	c.加(指令{K: "assign", A: 名, B: 右, T: "Bool"})
+	c.加(指令{K: "endif"})
+	return 名, nil
+}
+
 func (c *三地址) 集合(n *sir.Node) (string, error) {
 	if len(n.List) < 3 {
 		return "0", nil
@@ -634,6 +665,16 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		已发 = append(已发, v)
 	}
 	switch 名 {
+	case "字符", "zi_fu":
+		if len(已发) >= 1 {
+			if c.言类型(实参[0]) == "Text" {
+				return 已发[0], nil
+			}
+			名 := c.新名()
+			c.加(指令{K: "call", A: 名, B: "rt_text_from_char", P: []string{已发[0]}, T: "Text"})
+			return 名, nil
+		}
+		return "\"\"", nil
 	case "追加", "zhui_jia", "append":
 		c.加(指令{K: "call", B: "rt_push", P: 已发, T: "Unit"})
 		return "0", nil
@@ -646,7 +687,16 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	case "文本化", "wen_ben_u5316", "转换文本":
 		if len(已发) >= 1 {
 			名 := c.新名()
-			c.加(指令{K: "call", A: 名, B: "rt_text_from_i64", P: 已发[:1], T: "Text"})
+			函 := "rt_text_from_i64"
+			if len(实参) >= 1 {
+				switch c.言类型(实参[0]) {
+				case "Bool", "真假":
+					函 = "rt_text_from_bool"
+				case "Float64", "小数":
+					函 = "rt_text_from_f64"
+				}
+			}
+			c.加(指令{K: "call", A: 名, B: 函, P: 已发[:1], T: "Text"})
 			return 名, nil
 		}
 		return "\"\"", nil
@@ -757,9 +807,13 @@ func (c *三地址) 言类型(n *sir.Node) string {
 				}
 			}
 			switch 名 {
-			case "jie_qu", "截取", "连接":
+			case "jie_qu", "截取", "连接", "字符", "zi_fu":
 				return "Text"
 			}
+		}
+	case "cast":
+		if len(n.List) >= 3 {
+			return 类型串(n.List[2])
 		}
 	case "zero":
 		if len(n.List) >= 2 {
@@ -784,4 +838,15 @@ func 例子集(p *程序) [][]*sir.Node {
 		return p.例子
 	}
 	return [][]*sir.Node{nil}
+}
+
+// 布尔字面 把 0/1 换成渲染器认得的布尔字面，方便 Go/Rust 生成合法源码。
+func 布尔字面(值 string) string {
+	switch 值 {
+	case "1":
+		return "true"
+	case "0":
+		return "false"
+	}
+	return 值
 }
