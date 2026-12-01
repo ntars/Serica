@@ -93,6 +93,34 @@ SText *rt_text_from_f64(double v) {
     return rt_text_lit(buf);
 }
 
+SText *rt_text_from_bool(long long v) {
+    return rt_text_lit(v ? "True" : "False");
+}
+
+/* 字符【n】→ 单字符文本（UTF-8 编码，§1.8.1.1） */
+SText *rt_text_from_char(long long v) {
+    char buf[5];
+    int n = 0;
+    unsigned long u = (unsigned long)v;
+    if (u < 0x80) {
+        buf[n++] = (char)u;
+    } else if (u < 0x800) {
+        buf[n++] = (char)(0xC0 | (u >> 6));
+        buf[n++] = (char)(0x80 | (u & 0x3F));
+    } else if (u < 0x10000) {
+        buf[n++] = (char)(0xE0 | (u >> 12));
+        buf[n++] = (char)(0x80 | ((u >> 6) & 0x3F));
+        buf[n++] = (char)(0x80 | (u & 0x3F));
+    } else {
+        buf[n++] = (char)(0xF0 | (u >> 18));
+        buf[n++] = (char)(0x80 | ((u >> 12) & 0x3F));
+        buf[n++] = (char)(0x80 | ((u >> 6) & 0x3F));
+        buf[n++] = (char)(0x80 | (u & 0x3F));
+    }
+    buf[n] = 0;
+    return rt_text_lit(buf);
+}
+
 long long rt_text_to_i64(SText *t) { return t ? strtoll(t->p, NULL, 10) : 0; }
 
 double rt_text_to_f64(SText *t) { return t ? strtod(t->p, NULL) : 0.0; }

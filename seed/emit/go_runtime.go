@@ -95,6 +95,16 @@ func rt_text_from_i64(v int64) string { return fmt.Sprint(v) }
 
 func rt_text_from_f64(v float64) string { return fmt.Sprint(v) }
 
+// 字符【n】：单个 Unicode 标量 → 单字符文本（§1.8.1.1）。
+func rt_text_from_char(v int64) string { return string(rune(v)) }
+
+func rt_text_from_bool(v bool) string {
+	if v {
+		return "True"
+	}
+	return "False"
+}
+
 func rt_text_to_i64(s string) int64 {
 	var v int64
 	fmt.Sscan(s, &v)
