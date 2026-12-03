@@ -1,30 +1,55 @@
-# Makefile for Serica compiler project
+# Makefile — Serica v3（多源编译枢纽）。
+#
+# 构建入口与手册 §3.2 一致：只用 go 工具链。
+# 旧版 Makefile 调用 cc 编译 src/main.c —— src/ 已在 M0 清空，该目标不再成立（R-SER-16 核心自研：
+# 编译器实现只走 Go 种子 + 自举后的 Serica 源码）。
 
-CC = gcc
-CFLAGS = -Wall -Wextra -std=c99 -g
-CXX = g++
-CXXFLAGS = -Wall -Wextra -std=c++14
-LD = ld
+GO ?= go
+BIN ?= ./serica
 
-# Source directories and files
-SRC_DIR := src
-LIB_DIR := lib
+all: build
 
-# Build directory for intermediate build artifacts
-BUILD_DIR := build
+build:
+	$(GO) build -o $(BIN) ./seed
 
-# Default target
-all: serica
+test:
+	$(GO) test ./...
 
-# Build the Serica compiler executable 
-serica: build-serica
+consistency:
+	$(GO) run ./seed test tests/一致性/
 
-build-serica:
-	@echo "Building Serica compiler..."
-	$(CC) $(CFLAGS) -o serica src/main.c
+stdlib:
+	$(GO) run ./seed test tests/标准库/
 
-# Clean build artifacts
+four-targets:
+	bash scripts/acceptance/four-targets.sh
+
+builtins:
+	bash scripts/acceptance/builtins.sh
+
+examples:
+	bash scripts/acceptance/examples.sh
+
+converter:
+	bash scripts/acceptance/converter.sh
+	bash scripts/acceptance/converter-go.sh
+	bash scripts/acceptance/converter-js.sh
+	bash scripts/acceptance/converter-c.sh
+	bash scripts/acceptance/net.sh
+	bash scripts/acceptance/tools.sh
+	bash scripts/acceptance/diagq.sh
+
+accept:
+	bash scripts/acceptance/all.sh
+
+gate:
+	$(GO) run ./seed gate
+
+acceptance-verify:
+	$(GO) run ./seed acceptance --verify
+
 clean:
-	rm -rf $(BUILD_DIR)/* 
+	rm -f $(BIN)
+	rm -rf bin
 
-.PHONY: all clean build-serica
+.PHONY: all build test consistency stdlib four-targets examples converter accept gate acceptance-verify clean

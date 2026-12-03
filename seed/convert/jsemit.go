@@ -11,32 +11,32 @@ const js输出 = "输出值"
 
 // js变量 一个 JS 变量在 Serica 侧的落地形态（一律是篇级全局）。
 type js变量 struct {
-	键    string
-	JS名   string
+	键      string
+	JS名    string
 	Serica string
-	类型    string // 整数 / 小数 / 文本 / 真假 / 列表〈整数〉
-	是列表   bool
-	已声明   bool
+	类型     string // 整数 / 小数 / 文本 / 真假 / 列表〈整数〉
+	是列表    bool
+	已声明    bool
 }
 
 // js参数项 函数形参：Serica 形参名 + 函数体内的全局副本。
 type js参数项 struct {
-	JS名   string
+	JS名    string
 	Serica string
-	全局   string
-	类型    string
+	全局     string
+	类型     string
 }
 
 // js函数项 一个 JS 函数对应的 Serica 函数段。
 type js函数项 struct {
-	JS名  string
+	JS名    string
 	Serica string
-	结果  string // 整数 / 小数 / 文本 / 真假 / 空
-	参数  []js参数项
-	体   []js句
-	行   int
-	父   *js函数项
-	已推  bool
+	结果     string // 整数 / 小数 / 文本 / 真假 / 空
+	参数     []js参数项
+	体      []js句
+	行      int
+	父      *js函数项
+	已推     bool
 }
 
 type js转换 struct {
@@ -859,6 +859,7 @@ func (t *js转换) 条件(e *js式) (string, string, error) {
 	}
 	return "", "", fmt.Errorf("第 %d 行：无法把 %s 当作条件使用", e.行, 类)
 }
+
 // ============================ 控制流语句 ============================
 
 // js只含返回 判断分支体是否只由 return 组成（Serica 的守卫句允许省略「否则」，§1.6 句式 3）。

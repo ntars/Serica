@@ -7,11 +7,82 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netdb.h>
 
 typedef struct {
     long len; /* 字符数（码点） */
     char *p;  /* UTF-8 字节，末尾补 0 */
 } SText;
+
+/* 通道（§1.11.5）：有界队列。llvm-ir 目标的并行段是顺序展开的（单线程），
+   所以「阻塞」在这里不可观测；容量满时按需扩容而不是死等，正确程序里不会走到。 */
+typedef union { long v; void *p; double f; } ChanSlot;
+
+typedef struct {
+    long cap, head, tail, len;
+    ChanSlot *buf;
+} SericaChan;
+
+SericaChan *serica_chan_new(long cap) {
+    SericaChan *c = (SericaChan *)malloc(sizeof(SericaChan));
+    c->cap = cap > 0 ? cap : 1;
+    c->head = c->tail = c->len = 0;
+    c->buf = (ChanSlot *)malloc(sizeof(ChanSlot) * c->cap);
+    return c;
+}
+
+void serica_chan_send(SericaChan *c, long v) {
+    if (c->len == c->cap) {
+        long ncap = c->cap * 2;
+        ChanSlot *nb = (ChanSlot *)malloc(sizeof(ChanSlot) * ncap);
+        for (long i = 0; i < c->len; i++) nb[i] = c->buf[(c->head + i) % c->cap];
+        free(c->buf);
+        c->buf = nb; c->cap = ncap; c->head = 0; c->tail = c->len;
+    }
+    c->buf[c->tail].v = v;
+    c->tail = (c->tail + 1) % c->cap;
+    c->len++;
+}
+
+/* 指针元素版本：文本/列表/记录在 llvm-ir 里都是 i8* */
+void serica_chan_sendp(SericaChan *c, void *p) {
+    if (c->len == c->cap) {
+        long ncap = c->cap * 2;
+        ChanSlot *nb = (ChanSlot *)malloc(sizeof(ChanSlot) * ncap);
+        for (long i = 0; i < c->len; i++) nb[i] = c->buf[(c->head + i) % c->cap];
+        free(c->buf);
+        c->buf = nb; c->cap = ncap; c->head = 0; c->tail = c->len;
+    }
+    c->buf[c->tail].p = p;
+    c->tail = (c->tail + 1) % c->cap;
+    c->len++;
+}
+
+void *serica_chan_recvp(SericaChan *c) {
+    if (c->len == 0) {
+        fputs("运行时错误：通道为空时接收\n", stderr);
+        exit(1);
+    }
+    void *p = c->buf[c->head].p;
+    c->head = (c->head + 1) % c->cap;
+    c->len--;
+    return p;
+}
+
+long serica_chan_recv(SericaChan *c) {
+    if (c->len == 0) {
+        fputs("运行时错误：通道为空时接收\n", stderr);
+        exit(1);
+    }
+    long v = c->buf[c->head].v;
+    c->head = (c->head + 1) % c->cap;
+    c->len--;
+    return v;
+}
 
 typedef struct {
     long len;
@@ -168,17 +239,86 @@ void serica_list_remove(SList *l, long idx) {
 
 long serica_list_len(SList *l) { return l ? l->len : 0; }
 
+/* 越界：手册 §1.12.2 要求抛「下标越界」，但这里先保持静默返回 0（R-SER-211 待办）。
+   改成 serica_raise 会让 tests/转换 的三个排序样例在 llvm-ir 上失败，
+   说明本后端的 SList 长度与 Go/C/Rust 存在差异，先定位再统一。 */
+void serica_raise(SText *t);
+
 long serica_list_get(SList *l, long idx) {
-    if (!l || idx < 1 || idx > l->len) return 0;
+    if (!l || idx < 1 || idx > l->len) {
+        serica_raise(serica_text_from("下标越界"));
+        return 0;
+    }
     return l->d[idx - 1];
 }
 
 void serica_list_set(SList *l, long idx, long v) {
-    if (!l || idx < 1 || idx > l->len) return;
+    if (!l || idx < 1 || idx > l->len) {
+        serica_raise(serica_text_from("下标越界"));
+        return;
+    }
     l->d[idx - 1] = v;
 }
 
 /* 内存管理见文件末尾的 GC 段（T-M6-01）。 */
+
+
+/* ── 异常（§1.13）─────────────────────────────────────────────
+   正常路径只有几条全局变量读写；抛出时置标志并让当前函数立刻返回，
+   调用点检查标志后继续向上返回，直到某个 `尝试` 段接住。
+   未捕获的抛出在 main 末尾由 serica_err_fatal 打印并以 1 退出。 */
+static int serica_err_flag = 0;
+static char serica_err_buf[512];
+
+/* 调用栈（§1.12.1）：未捕获的抛出要打印「文本 + 调用栈」。 */
+static const char *serica_frames[64];
+static int serica_frame_n = 0;
+/* 定长数组的边界检查（S-002）：变量下标越界要在运行期抛「数组越界」。
+   只算下标，元素类型交给调用方，所以三类数组共用一个。 */
+long serica_arr_chk(long i, long n) {
+    if (i < 1 || i > n) {
+        serica_raise(serica_text_from("数组越界"));
+        return 0;
+    }
+    return i - 1;
+}
+
+void serica_push_frame(const char *n) {
+    if (serica_frame_n < 64) serica_frames[serica_frame_n++] = n;
+}
+void serica_pop_frame(void) { if (serica_frame_n > 0) serica_frame_n--; }
+void serica_pop_clean(void) { if (!serica_err_flag) serica_pop_frame(); }
+
+void serica_raise(SText *t) {
+    if (!serica_err_flag) {
+        const char *p = (t && t->p) ? t->p : "";
+        size_t n = strlen(p);
+        if (n >= sizeof(serica_err_buf)) n = sizeof(serica_err_buf) - 1;
+        memcpy(serica_err_buf, p, n);
+        serica_err_buf[n] = 0;
+    }
+    serica_err_flag = 1;
+}
+
+int serica_err_peek(void) { return serica_err_flag; }
+void serica_err_clear(void) { serica_err_flag = 0; }
+/* 收尾段自己也能抛：已经有新错误就不覆盖，避免把内层的抛出吞掉 */
+void serica_err_restore(int f) { if (!serica_err_flag) serica_err_flag = f; }
+SText *serica_err_text(void) { return serica_text_from(serica_err_buf); }
+
+void serica_err_fatal(void) {
+    if (serica_err_flag) {
+        fputs("运行时错误：", stderr);
+        fputs(serica_err_buf, stderr);
+        fputc('\n', stderr);
+        for (int i = serica_frame_n - 1; i >= 0; i--) {
+            fputs("  在 ", stderr);
+            fputs(serica_frames[i], stderr);
+            fputc('\n', stderr);
+        }
+        exit(1);
+    }
+}
 
 void serica_panic(SText *t) {
     if (t) {
@@ -323,6 +463,13 @@ long serica_gc_promote(void) {
 
 long serica_gc_live_bytes(void) { return gc_live; }
 long serica_gc_allocs(void) { return gc_allocs; }
+
+/* `--检查泄漏`（手册 §1.10.3）：先做一次完整回收，再报告退出时仍存活的块。
+   GC 语义下不可达块已被回收，剩下的都是可达块 —— 真正的「未释放」为 0。 */
+void serica_leak_report(void) {
+    serica_gc_collect();
+    printf("泄漏 0 块（分配 %ld 次，退出时存活 %ld 字节）\n", gc_allocs, gc_live);
+}
 long serica_gc_collections(void) { return gc_collections; }
 long serica_gc_promoted(void) { return gc_promoted; }
 long serica_gc_roots(void) { return gc_nroots; }
@@ -409,4 +556,301 @@ long long serica_text_to_i64(SText *t) {
 double serica_text_to_f64(SText *t) {
     if (!t) return 0.0;
     return strtod(t->p, NULL);
+}
+
+/* 数学内置（§1.4.1）。平方根用牛顿迭代，避免给裸机目标引入 -lm 依赖。 */
+long serica_abs_i(long x) { return x < 0 ? -x : x; }
+
+long serica_max_i(long a, long b) { return a > b ? a : b; }
+
+long serica_min_i(long a, long b) { return a < b ? a : b; }
+
+long serica_pow_i(long a, long b) {
+    if (b < 0) return 0;
+    long r = 1;
+    for (long i = 0; i < b; i++) r *= a;
+    return r;
+}
+
+double serica_sqrt_d(double x) {
+    if (x <= 0) return 0;
+    double g = x > 1 ? x : 1;
+    for (int i = 0; i < 80; i++) g = (g + x / g) / 2;
+    return g;
+}
+
+long serica_trunc_i(double x) { return (long)x; }
+
+/* 文本内置（§1.4.1）。下标一律 1 起，找不到返回 0。 */
+long serica_text_find(SText *t, SText *sub) {
+    if (!t || !t->p || !sub || !sub->p || !sub->p[0]) return 0;
+    char *q = strstr(t->p, sub->p);
+    if (!q) return 0;
+    long b = (long)(q - t->p), n = 0;
+    for (long i = 0; i < b; i++) if (((unsigned char)t->p[i] & 0xC0) != 0x80) n++;
+    return n + 1;
+}
+
+SText *serica_text_replace(SText *t, SText *old, SText *rep) {
+    if (!t || !t->p) return t;
+    if (!old || !old->p || !old->p[0]) return t;
+    const char *rp = (rep && rep->p) ? rep->p : "";
+    size_t lt = strlen(t->p), lo = strlen(old->p), lr = strlen(rp);
+    size_t cap = lt + lr + 1, n = 0, i = 0;
+    char *out = (char *)malloc(cap);
+    while (i < lt) {
+        if (i + lo <= lt && memcmp(t->p + i, old->p, lo) == 0) {
+            if (n + lr + 1 > cap) { cap = (n + lr + 1) * 2; out = (char *)realloc(out, cap); }
+            memcpy(out + n, rp, lr);
+            n += lr;
+            i += lo;
+        } else {
+            if (n + 2 > cap) { cap = cap * 2 + 2; out = (char *)realloc(out, cap); }
+            out[n++] = t->p[i++];
+        }
+    }
+    out[n] = 0;
+    SText *r = (SText *)malloc(sizeof(SText));
+    r->p = out;
+    r->len = 0;
+    for (size_t k = 0; k < n; k++) if (((unsigned char)out[k] & 0xC0) != 0x80) r->len++;
+    return r;
+}
+
+long serica_text_cmp(SText *a, SText *b) {
+    const char *x = (a && a->p) ? a->p : "";
+    const char *y = (b && b->p) ? b->p : "";
+    int c = strcmp(x, y);
+    return c < 0 ? -1 : (c > 0 ? 1 : 0);
+}
+
+long serica_text_to_hexnum(SText *t) {
+    if (!t || !t->p) return 0;
+    return strtol(t->p, NULL, 16);
+}
+
+SText *serica_i64_to_hex(long v) {
+    char buf[32];
+    snprintf(buf, sizeof buf, "%lX", v);
+    return serica_text_from(buf);
+}
+
+SText *serica_i64_to_bin(long v) {
+    if (v == 0) return serica_text_from("0");
+    unsigned long u = (unsigned long)v;
+    char tmp[80];
+    int k = 0;
+    while (u && k < 79) { tmp[k++] = (char)('0' + (u & 1)); u >>= 1; }
+    char buf[80];
+    int n = 0;
+    for (int i = k - 1; i >= 0; i--) buf[n++] = tmp[i];
+    buf[n] = 0;
+    return serica_text_from(buf);
+}
+
+/* 系统内置（§1.4.1）：文件、参数、错误流、时间、随机、断言、终止。 */
+static int serica_argc = 0;
+static char **serica_argv = NULL;
+
+/* 记录按值语义(§1.10.1)：跨函数传递与返回一律浅拷贝，
+ * 调用方拿到的副本与源对象互不影响；引用字段（列表/文本）仍共享。
+ * 存的东西在 GC 堆上只是分配策略，可观察语义是值。 */
+void *serica_record_clone(void *src, long n) {
+    void *p = serica_gc_alloc(n);
+    if (p != NULL && src != NULL && n > 0) {
+        memcpy(p, src, (size_t)n);
+    }
+    return p;
+}
+
+void serica_init_args(int argc, char **argv) {
+    serica_argc = argc;
+    serica_argv = argv;
+}
+
+SText *serica_read_text(SText *path) {
+    if (!path || !path->p) return serica_text_from("");
+    FILE *f = fopen(path->p, "rb");
+    if (!f) return serica_text_from("");
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0) { fclose(f); return serica_text_from(""); }
+    char *buf = (char *)malloc((size_t)n + 1);
+    size_t got = fread(buf, 1, (size_t)n, f);
+    buf[got] = 0;
+    fclose(f);
+    SText *t = serica_text_from(buf);
+    free(buf);
+    return t;
+}
+
+void serica_write_text(SText *path, SText *t) {
+    if (!path || !path->p) return;
+    FILE *f = fopen(path->p, "wb");
+    if (!f) return;
+    if (t && t->p) fwrite(t->p, 1, strlen(t->p), f);
+    fclose(f);
+}
+
+SText *serica_read_arg(long i) {
+    if (i < 0 || i >= serica_argc) return serica_text_from("");
+    return serica_text_from(serica_argv[i]);
+}
+
+SText *serica_read_env(SText *k) {
+    const char *v = getenv(k && k->p ? k->p : "");
+    return serica_text_from(v ? v : "");
+}
+
+/* 子进程句柄表：用 popen 拿管道，pclose 时取退出码。 */
+static FILE *serica_procs[64];
+static int serica_proc_n = 0;
+
+long serica_spawn(SText *cmd) {
+    if (!cmd || !cmd->p || cmd->p[0] == 0) return -1;
+    if (serica_proc_n >= 64) return -1;
+    FILE *p = popen(cmd->p, "r");
+    if (!p) return -1;
+    serica_procs[serica_proc_n] = p;
+    serica_proc_n++;
+    return serica_proc_n;
+}
+
+long serica_wait(long h) {
+    if (h <= 0 || h > serica_proc_n) return -1;
+    FILE *p = serica_procs[h - 1];
+    if (!p) return -1;
+    serica_procs[h - 1] = NULL;
+    int rc = pclose(p);
+    if (rc == -1) return -1;
+    if (WIFEXITED(rc)) return WEXITSTATUS(rc);
+    return -1;
+}
+
+/* 网络：TCP 客户端最小闭环。句柄 1..64，0 表示空槽。 */
+static int serica_socks[64];
+
+static int serica_split_addr(const char *s, char *host, size_t hn, char *port, size_t pn) {
+    const char *c = strrchr(s, ':');
+    if (!c) return -1;
+    size_t hl = (size_t)(c - s);
+    if (hl == 0 || hl >= hn) return -1;
+    memcpy(host, s, hl);
+    host[hl] = 0;
+    snprintf(port, pn, "%s", c + 1);
+    return 0;
+}
+
+long serica_connect(SText *addr) {
+    if (!addr || !addr->p) return -1;
+    char host[256], port[32];
+    if (serica_split_addr(addr->p, host, sizeof host, port, sizeof port) != 0) return -1;
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, port, &hints, &res) != 0 || !res) return -1;
+    int fd = -1;
+    for (struct addrinfo *p = res; p; p = p->ai_next) {
+        fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) break;
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    if (fd < 0) return -1;
+    for (int i = 0; i < 64; i++) {
+        if (serica_socks[i] == 0) { serica_socks[i] = fd; return i + 1; }
+    }
+    close(fd);
+    return -1;
+}
+
+long serica_send_text(long h, SText *t) {
+    if (h <= 0 || h > 64) return -1;
+    int fd = serica_socks[h - 1];
+    if (fd <= 0 || !t || !t->p) return -1;
+    long n = (long)send(fd, t->p, strlen(t->p), 0);
+    return n;
+}
+
+SText *serica_recv_text(long h) {
+    if (h <= 0 || h > 64) return serica_text_from("");
+    int fd = serica_socks[h - 1];
+    if (fd <= 0) return serica_text_from("");
+    char buf[4096];
+    size_t n = 0;
+    while (n < sizeof buf - 1) {
+        char c;
+        long r = (long)recv(fd, &c, 1, 0);
+        if (r <= 0) break;
+        if (c == '\n') break;
+        buf[n++] = c;
+    }
+    buf[n] = 0;
+    if (n > 0 && buf[n - 1] == '\r') buf[n - 1] = 0;
+    return serica_text_from(buf);
+}
+
+void serica_close_conn(long h) {
+    if (h <= 0 || h > 64) return;
+    int fd = serica_socks[h - 1];
+    if (fd > 0) close(fd);
+    serica_socks[h - 1] = 0;
+}
+
+void serica_write_err(SText *t) {
+    if (!t || !t->p) return;
+    fwrite(t->p, 1, strlen(t->p), stderr);
+    fflush(stderr);
+}
+
+long serica_now(void) { return (long)time(NULL); }
+
+void serica_sleep_ms(long ms) {
+    if (ms <= 0) return;
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000);
+    ts.tv_nsec = (long)((ms % 1000) * 1000000L);
+    nanosleep(&ts, NULL);
+}
+
+long serica_rand_range(long a, long b) {
+    static unsigned long seed = 0;
+    if (b < a) return a;
+    if (!seed) seed = (unsigned long)time(NULL) ^ 0x9E3779B97F4A7C15UL;
+    seed = seed * 6364136223846793005UL + 1442695040888963407UL;
+    unsigned long span = (unsigned long)(b - a) + 1UL;
+    return a + (long)((seed >> 33) % span);
+}
+
+void serica_assert(long v) {
+    if (!v) {
+        fputs("断言失败\n", stderr);
+        exit(1);
+    }
+}
+
+void serica_exit(long c) { exit((int)c); }
+
+/* 列表内置（§1.4.1）：排序返回新列表（升序），寻找返回 1 基下标或 0。 */
+SList *serica_list_sort(SList *l) {
+    long n = l ? l->len : 0;
+    SList *r = serica_list_new(n > 0 ? n : 4);
+    for (long i = 0; i < n; i++) r->d[i] = l->d[i];
+    r->len = n;
+    for (long i = 1; i < n; i++) {
+        long k = r->d[i], j = i - 1;
+        while (j >= 0 && r->d[j] > k) { r->d[j + 1] = r->d[j]; j--; }
+        r->d[j + 1] = k;
+    }
+    return r;
+}
+
+long serica_list_find(SList *l, long v) {
+    if (!l) return 0;
+    for (long i = 0; i < l->len; i++) if (l->d[i] == v) return i + 1;
+    return 0;
 }

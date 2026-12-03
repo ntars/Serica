@@ -310,6 +310,8 @@ func init() {
 // 内置名表（1.4.1）— 优先于词表匹配
 var 内置名表 = []string{
 	"文本化", "读取文本", "写入文本", "读取参数", "写入错误",
+	"读取环境", "启动程序", "等待程序",
+	"打开连接", "发送文本", "接收文本", "关闭连接",
 	"转换整数", "转换小数", "转换文本", "转换字符",
 	"随机整数", "当前时间", "休眠",
 	"寻找子串", "替换子串", "比较文本",
@@ -535,6 +537,17 @@ func BuiltinNames() []string {
 	out := make([]string, len(内置名表))
 	copy(out, 内置名表)
 	return out
+}
+
+// IsBuiltin 判断名字是否属于 §1.4.1 内置名表。
+// 发射器用它区分「内置操作未实现」（必须报错）与「普通未定义函数」。
+func IsBuiltin(名 string) bool {
+	for _, n := range 内置名表 {
+		if n == 名 {
+			return true
+		}
+	}
+	return false
 }
 
 // 辅助：匹配内置名表中的最长命中（最多 8 个字符）
@@ -862,6 +875,22 @@ func (l *Lexer) wordStartsAt() bool {
 	}
 	for _, name := range 内置名表 {
 		if strings.HasPrefix(rest, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsWordToken 判断 token 类型是否属于词表词（正例 全词.serica 用词表词作名字，§1.19 #29）。
+// 中文标识符在 Go 里不导出，跨包必须用拉丁包装。
+func IsWordToken(t TokenType) bool {
+	return 词表(t)
+}
+
+// 词表 内部实现（同包用）。
+func 词表(t TokenType) bool {
+	for _, 类 := range 词表类型 {
+		if 类 == t {
 			return true
 		}
 	}

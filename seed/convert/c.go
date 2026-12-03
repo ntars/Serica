@@ -445,8 +445,17 @@ type c式 struct {
 	参 []*c式
 }
 
+// c情形 是 switch 的一个分支：`case <常量>: …` 或 `default: …`。
+// Serica 的匹配段（§1.6 句式 12）正好是同一形状，所以 switch 直接落成匹配。
+type c情形 struct {
+	值 string // 情形常量；空表示 default
+	体 []*c句
+	行 int
+}
+
 type c句 struct {
-	类   string // 块/声明/表达式/如果/循环/做/返回/中断/继续/空
+	情形  []*c情形 // 类==匹配 时的分支（switch）
+	类   string // 块/声明/表达式/如果/循环/做/返回/中断/继续/空/匹配
 	行   int
 	式   *c式
 	体   []*c句
@@ -489,8 +498,24 @@ type c函数 struct {
 	体  []*c句
 }
 
+// c字段 是 struct 的一个成员：`int a;` / `double b[3];`
+type c字段 struct {
+	名 string
+	行 int
+	基 string // Serica 类型词（整数/小数/文本/真假/结构:名）
+	维 []int
+}
+
+// c记录 是 `struct S { … };`——对应 Serica 的 `记录：S。`（§1.8.3）
+type c记录 struct {
+	名  string
+	行  int
+	字段 []c字段
+}
+
 type c程序 struct {
 	全局 []c声明
+	记录 []*c记录
 	函数 []*c函数
 }
 
@@ -605,6 +630,17 @@ func (p *c语法) 类型前缀() (string, bool, error) {
 		break
 	}
 	if !见过 {
+		// `struct S`：结构体是用具名类型，Serica 侧是 `记录：S。`
+		if p.当前().类 == c标识符 && p.当前().文 == "struct" {
+			保存 := p.位
+			p.进()
+			if p.当前().类 == c标识符 {
+				名 := p.进().文
+				return "结构:" + 名, true, nil
+			}
+			p.位 = 保存
+			return "", false, fmt.Errorf("第 %d 行：struct 后缺少结构体名", 行)
+		}
 		if p.是("*") {
 			return "", false, fmt.Errorf("第 %d 行：指针类型缺少基础类型", 行)
 		}
@@ -623,11 +659,79 @@ func (p *c语法) 类型前缀() (string, bool, error) {
 	return "整数", true, nil
 }
 
+// 结构体定义 读 `struct S { int a; double b[3]; };`。
+func (p *c语法) 结构体定义() (*c记录, error) {
+	行 := p.当前().行
+	p.进() // struct
+	名 := p.进().文
+	if !p.吃("{") {
+		return nil, fmt.Errorf("第 %d 行：struct %s 缺少 {", 行, 名)
+	}
+	记 := &c记录{名: 名, 行: 行}
+	for !p.吃("}") {
+		if p.当前().类 == c文末 {
+			return nil, fmt.Errorf("第 %d 行：struct %s 缺少 }", 行, 名)
+		}
+		if p.吃(";") {
+			continue
+		}
+		基, 有类型, err := p.类型前缀()
+		if err != nil {
+			return nil, err
+		}
+		if !有类型 {
+			return nil, fmt.Errorf("第 %d 行：struct %s 的字段缺少类型（实得「%s」）", p.当前().行, 名, p.当前())
+		}
+		if strings.HasPrefix(基, "结构:") {
+			return nil, fmt.Errorf("第 %d 行：struct %s 的嵌套结构体字段未覆盖", p.当前().行, 名)
+		}
+		for {
+			if p.是("*") {
+				return nil, fmt.Errorf("第 %d 行：struct %s 的指针字段未覆盖", p.当前().行, 名)
+			}
+			字名 := p.进().文
+			字 := c字段{名: 字名, 行: p.当前().行, 基: 基}
+			for p.吃("[") {
+				n, err := p.常量()
+				if err != nil {
+					return nil, err
+				}
+				if !p.吃("]") {
+					return nil, fmt.Errorf("第 %d 行：字段 %s 的数组维度缺少 ]", 字.行, 字名)
+				}
+				字.维 = append(字.维, n)
+			}
+			记.字段 = append(记.字段, 字)
+			if !p.吃(",") {
+				break
+			}
+		}
+		if !p.吃(";") {
+			return nil, fmt.Errorf("第 %d 行：struct %s 的字段声明缺少 ;", p.当前().行, 名)
+		}
+	}
+	p.吃(";") // `};`
+	if len(记.字段) == 0 {
+		return nil, fmt.Errorf("第 %d 行：struct %s 没有字段（Serica 的记录至少要一个字段）", 行, 名)
+	}
+	return 记, nil
+}
+
 // 程序 解析顶层：全局声明与函数定义。
 func (p *c语法) 程序() (*c程序, error) {
 	出 := &c程序{}
 	for p.当前().类 != c文末 {
 		if p.吃(";") {
+			continue
+		}
+		// `struct S { … };` 在类型前缀 之前截下来：它没有「变量名」
+		if p.当前().类 == c标识符 && p.当前().文 == "struct" &&
+			p.看(1).类 == c标识符 && p.看(2).文 == "{" {
+			记, err := p.结构体定义()
+			if err != nil {
+				return nil, err
+			}
+			出.记录 = append(出.记录, 记)
 			continue
 		}
 		基, 有类型, err := p.类型前缀()
@@ -934,11 +1038,12 @@ func (p *c语法) 语句() (*c句, error) {
 			}
 			return &c句{类: "继续", 行: t.行}, nil
 		case "switch":
-			return nil, fmt.Errorf("第 %d 行：不支持 switch 语句（T-M7-02 未覆盖），请改写成 if/else 链", t.行)
+			p.进()
+			return p.选择句(t.行)
 		case "goto":
 			return nil, fmt.Errorf("第 %d 行：不支持 goto 语句", t.行)
-		case "struct", "union", "enum", "typedef":
-			return nil, fmt.Errorf("第 %d 行：不支持 %s（T-M7-02 只覆盖标量与一维数组）", t.行, t.文)
+		case "union", "enum", "typedef":
+			return nil, fmt.Errorf("第 %d 行：不支持 %s（T-M7-02 只覆盖标量、一维数组与结构体）", t.行, t.文)
 		}
 		if 基, 有类型, err := p.类型前缀(); err != nil {
 			return nil, err
@@ -958,6 +1063,101 @@ func (p *c语法) 语句() (*c句, error) {
 		return nil, err
 	}
 	return &c句{类: "表达式", 行: t.行, 式: 值}, nil
+}
+
+// 选择句 读 `switch (<式>) { case <常量>: … default: … }`。
+//
+// C 的 fallthrough 在 Serica 里没有对应（匹配分支不穿透），所以每个 case
+// 的语句在遇到 `break` 时截断；没有 `break` 的 case 说明作者依赖穿透，
+// 这种情形明确报错而不是悄悄改语义。
+func (p *c语法) 选择句(行 int) (*c句, error) {
+	if !p.吃("(") {
+		return nil, fmt.Errorf("第 %d 行：switch 后缺少 (", 行)
+	}
+	被匹配, err := p.表达式()
+	if err != nil {
+		return nil, err
+	}
+	if !p.吃(")") {
+		return nil, fmt.Errorf("第 %d 行：switch 条件后缺少 )", 行)
+	}
+	if !p.吃("{") {
+		return nil, fmt.Errorf("第 %d 行：switch 后缺少 {", 行)
+	}
+	句 := &c句{类: "匹配", 行: 行, 式: 被匹配}
+	var 当前 *c情形
+	收束 := func() {
+		if 当前 != nil {
+			// 末尾的 break 只是「到此为止」，Serica 的分支天然不穿透
+			if n := len(当前.体); n > 0 && 当前.体[n-1].类 == "中断" {
+				当前.体 = 当前.体[:n-1]
+			}
+			句.情形 = append(句.情形, 当前)
+			当前 = nil
+		}
+	}
+	for !p.吃("}") {
+		if p.当前().类 == c文末 {
+			return nil, fmt.Errorf("第 %d 行：switch 缺少 }", 行)
+		}
+		if p.当前().类 == c标识符 && (p.当前().文 == "case" || p.当前().文 == "default") {
+			// 上一个分支没有 break 就接到这里：原程序依赖 fallthrough，
+			// Serica 的匹配分支不穿透，报错而不是悄悄改语义
+			if 当前 != nil {
+				n := len(当前.体)
+				if n == 0 || 当前.体[n-1].类 != "中断" {
+					return nil, fmt.Errorf("第 %d 行：switch 的 case 依赖 fallthrough（Serica 的匹配分支不穿透）", 当前.行)
+				}
+			}
+			收束()
+			分支 := &c情形{行: p.当前().行}
+			if p.进().文 == "case" {
+				值, err := p.表达式()
+				if err != nil {
+					return nil, err
+				}
+				文本, err := c常量文本(值)
+				if err != nil {
+					return nil, err
+				}
+				分支.值 = 文本
+			}
+			if !p.吃(":") {
+				return nil, fmt.Errorf("第 %d 行：case/default 后缺少 :", 分支.行)
+			}
+			当前 = 分支
+			continue
+		}
+		if 当前 == nil {
+			return nil, fmt.Errorf("第 %d 行：switch 的第一个分支之前有语句", p.当前().行)
+		}
+		子, err := p.语句()
+		if err != nil {
+			return nil, err
+		}
+		当前.体 = append(当前.体, 子)
+	}
+	收束()
+	return 句, nil
+}
+
+// c常量文本 把 case 标签的表达式变成 Serica 情形值（只支持字面量）。
+func c常量文本(e *c式) (string, error) {
+	switch e.类 {
+	case "整数":
+		return strconv.FormatInt(e.整, 10), nil
+	case "字符":
+		return strconv.FormatInt(e.整, 10), nil
+	case "一元":
+		if e.算 == "-" {
+			内, err := c常量文本(e.左)
+			if err != nil {
+				return "", err
+			}
+			return "负" + 内, nil
+		}
+	}
+	return "", fmt.Errorf("第 %d 行：不支持非字面量的 case 标签（Serica 的情形值必须是字面量）", e.行)
 }
 
 func (p *c语法) 如果句(行 int) (*c句, error) {
@@ -1333,8 +1533,15 @@ func (p *c语法) 后缀式() (*c式, error) {
 		case "++", "--":
 			p.进()
 			值 = &c式{类: "后缀", 行: t.行, 算: t.文, 左: 值}
-		case ".", "->":
-			return nil, fmt.Errorf("第 %d 行：不支持结构体/指针成员访问（T-M7-02 未覆盖）", t.行)
+		case ".":
+			p.进()
+			if p.当前().类 != c标识符 {
+				return nil, fmt.Errorf("第 %d 行：成员访问后缺少字段名", t.行)
+			}
+			名 := p.进().文
+			值 = &c式{类: "成员", 行: t.行, 名: 名, 左: 值}
+		case "->":
+			return nil, fmt.Errorf("第 %d 行：不支持指针成员访问 `->`（Serica 的记录是值类型，没有指针字段）", t.行)
 		default:
 			return 值, nil
 		}
@@ -1404,13 +1611,14 @@ func 转换C源(源, 路径 string) (string, error) {
 		return "", fmt.Errorf("转换失败：%s：%v", 路径, err)
 	}
 	t := &c转换{
-		程序:  程序,
-		已用名: map[string]bool{},
-		变量表: map[string]*c变量{},
-		函数表: map[string]*c函数项{},
-		说明:  map[string]string{},
-		需辅助: map[string]bool{},
-		文件名: 路径,
+		程序:   程序,
+		已用名:  map[string]bool{},
+		变量表:  map[string]*c变量{},
+		函数表:  map[string]*c函数项{},
+		说明:   map[string]string{},
+		需辅助:  map[string]bool{},
+		固定名表: map[string]string{},
+		文件名:  路径,
 	}
 	出, err := t.转换()
 	if err != nil {
