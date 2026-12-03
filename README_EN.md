@@ -12,32 +12,17 @@
 >
 > `chinese`, `chinese-programming`, `cjk`, `programming-language`, `compiler`, `language-design`, `cross-platform`, `non-english`, `unicode`, `bootstrap`, `self-hosting`, `general-purpose-language`, `systems-programming`, `native-code`, `wasm`, `arm64`, `concurrency`, `monomorphization`, `automatic-reference-counting`, `bare-metal`
 
-![Status](https://img.shields.io/badge/status-M6%20four%20targets-blue?style=flat-square)
+![Status](https://img.shields.io/badge/status-M8%20four%20targets-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **Current state (must read)**: `0.0.1`, **M6**. **All four emission targets are connected and produce executables; some cases still fail to compile.**
+> **Current state (must read)**: `0.0.1`, **M8**. All four targets — LLVM IR, Rust, C and Go — compile and produce executables. `go run ./seed gate` currently has **1 failure** (`TestPythonFrontendFourTargets` cases `成绩` and `排序` fail at runtime under python3); all other gates pass.
 >
-> | Layer | Status |
-> |---|---|
-> | ① Lexer | ✅ Implemented (`seed/lex`, 1131 lines) |
-> | ② Parser | ✅ Implemented (`seed/parse`, 2444 lines) |
-> | ③ Name resolution | ✅ Implemented (`seed/check/names.go`, 450 lines) |
-> | ④ Type checking | ✅ Implemented (`seed/check/types.go`, 595 lines) + ARC analysis (`arc.go`, 130 lines) |
-> | ⑤ Monomorphisation | 🟡 Partial (generics instantiated in `check`, not a separate pass) |
-> | ⑥ Lowering to `.sir` | ✅ Implemented (`seed/lower`, 837 lines), `.sir` validator 428 lines |
-> | ⑦ Four emitters | ✅ **All four connected** (`seed/emit`, 4336 lines): LLVM IR / Go / C / Rust |
-> | ⑧ Target compilation | ✅ `build` invokes downstream toolchains and produces executables (Arm64 Mach-O verified) |
-> | ⑨ Runtime | 🟡 Generational GC, M:N coroutine scheduling, exceptions and Result (`seed/rt`, stress tests pass) |
-> | ⑩ Source conversion | 🟡 Python → Serica (`seed/convert/python.go`, 914 lines) |
+> **Code size**: **40562 lines** of Go under `seed/` (36 `func Test`), plus a 596-line C runtime template.
 >
-> **Code size**: **13680 lines** of Go under `seed/` (including 17 `func Test`), plus `seed/rt/runtime_c.txt`, a 369-line C runtime template.
+> **Measured**: conformance **199/199** (1 skipped, 0 failed); standard library **45/45**; four-target **180/180**; builtins **140/140** (35 × 4 targets); examples **10/10**.
 >
-> **Conformance suite, measured**: `serica test tests/一致性` → **122 items (lexer 12 / parser 75 / names 10 / types 16 / semantics 9), 112 passed / 112 run, 10 skipped, 0 failed**, plus 1 pending (`err-029`, comment-period conflict inside the specification).
->
-> **Per-target, measured on 62 positive cases (a target only counts as passing if it produces a runnable executable)**: `--target llvm-ir` → **41 pass / 21 fail**; `--target c` → **34 / 28**; `--target rust` → **26 / 36**; `--target go` → **27 / 35**. All four targets produce executables (Arm64 Mach-O, ~2.4 MB each).
->
-> **Still shells**: `run` (M6), `fmt` / `doc` / `pack` / `lsp` (M5) — all return "not implemented" and produce no artifacts. `ir` prints `.sir`; `build` works.
+> **Not done**: true monomorphisation, char/text array parity across four targets, stack allocation of LLVM record storage, `std` network/process primitives, M9 self-hosting, and the manual `ACCEPTANCE.sha256` seal. The Python-front-end failure must not be described as green.
 
 ---
 
@@ -155,8 +140,8 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 | `serica ir <file>` | ✅ | Prints the lowered `.sir` text |
 | `serica build <file> --target go` | ✅ | Emits Go source, or produces an executable directly |
 | `serica build <file> --target llvm-ir` | ✅ | Emits LLVM IR text, then `llc` + linker produce an executable |
-| `serica build --target c / rust` | 🟡 | Renderers written; the CLI reports "not implemented (filled in from M5 per target)" |
-| `serica run <file>` | ❌ M6 | Returns not-implemented notice |
+| `serica build --target c / rust` | ✅ | Generates source and invokes downstream toolchains to produce executables |
+| `serica run <file>` | ✅ | Compiles and runs; example output matches `.expected` |
 | `serica fmt <file>` | ❌ M5 | Returns not-implemented notice; produces nothing |
 | `serica doc <file>` | ❌ M5 | Same |
 | `serica pack` | ❌ M5 | Same |
@@ -274,7 +259,7 @@ Same repository, same grammar, same type system; only the available feature set 
 - **Value**: if "this is wrong" exists only as prose, every implementer interprets it differently.
 - **Implementation**: negative cases are real files under `tests/一致性/反例/`, with `expect` and `layer` recorded in `cases.json`.
 - **Differentiation**: the spec is bound to the tests; changing the spec without changing the tests turns them red.
-- **Evidence**: `serica test tests/一致性` → `items 122 (lexer 12, parser 75, names 10, types 16, semantics 9)`, **112 passed / 112 run (10 skipped, 0 failed)**, plus 1 suspended.
+- **Evidence**: consistency `199/199` (1 skipped, 0 failed); stdlib `45/45`; four-target `180/180`; builtins `140/140` (35 × 4 targets); examples `10/10`.
 
 ### 4.6 Emit to existing backends, keep semantics in-house
 
@@ -498,7 +483,7 @@ go build -o serica ./seed/
 # Expected: Go source generated (or an executable produced directly)
 
 ./serica build tests/示例/加法.serica --target c
-# Expected: 目标 c 尚未实现（M5 起逐目标补齐）
+# Expected: target c produces an executable
 ```
 
 ---
@@ -566,7 +551,7 @@ Full table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 
 ```text
 Serica/
-├── seed/                   Go seed compiler (implemented: lexer + parser)
+├── seed/                   Go seed compiler (lexer, parser, checks, three IR layers, four emitters)
 │   ├── main.go             CLI entry and subcommand dispatch (651 lines)
 │   ├── consistency.go      Consistency suite runner (300 lines)
 │   ├── gate.go             Six gates (117 lines)
@@ -578,7 +563,7 @@ Serica/
 ├── tests/                  Consistency suite (MIT, the spec's executable form)
 │   ├── 示例/               Spec example sources
 │   └── 一致性/
-│       ├── cases.json      122 entries (lexer 12 / parser 75 / names 10 / types 16 / semantics 9)
+│       ├── cases.json      Current consistency scope: 199/199 (1 skipped, 0 failed)
 │       ├── 正例/
 │       └── 反例/
 ├── docs/                   Design documents
@@ -677,7 +662,7 @@ Reads files specified on the command line. No network, no writes (other than the
 | Risk | Impact | Mitigation |
 |---|---|---|
 | `serica-bare` profile is not memory-safe | Kernel/bare-metal code may use `unsafe`, raw pointers, inline assembly | Spec §1.10 states it: ARC at the article layer, manual in the system layer. This is a design choice, not a defect |
-| Compiling untrusted source | The lexer and parser read without executing; no code-execution risk | Currently produces no executables, so the surface is minimal; reassess once backends exist |
+| Compiling untrusted source | The lexer and parser read without executing; no code-execution risk | Four targets can now produce executables; reassess the surface before running untrusted sources |
 | Build depends on the Go toolchain | Supply chain | Standard library and `go vet` only; no `go get` of third-party packages |
 
 ### 13.6 Reporting vulnerabilities

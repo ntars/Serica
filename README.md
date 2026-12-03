@@ -2,7 +2,7 @@
 
 # 行简 Serica
 
-**一门全中文的通用编程语言，同时是一个多源语言编译枢纽：上游接受 Python / JS / Go / C，中间是全中文可读的规范表示，下游发射到 LLVM IR、Rust、C 与 Go（四个目标现已全部接通，均能产出可执行文件）。**
+**一门全中文的通用编程语言，同时是一个多源语言编译枢纽：上游接受 Python / JS / Go / C / Rust / Dart，中间是全中文可读的规范表示，下游发射到 LLVM IR、Rust、C 与 Go（四个目标现已全部接通，均能产出可执行文件）。**
 
 > **仓库描述 / Description**
 >
@@ -12,32 +12,32 @@
 >
 > `chinese`、`chinese-programming`、`cjk`、`programming-language`、`compiler`、`language-design`、`cross-platform`、`non-english`、`unicode`、`bootstrap`、`self-hosting`、`general-purpose-language`、`systems-programming`、`native-code`、`wasm`、`arm64`、`concurrency`、`monomorphization`、`automatic-reference-counting`、`bare-metal`
 
-![Status](https://img.shields.io/badge/status-M6%20four%20targets-blue?style=flat-square)
+![Status](https://img.shields.io/badge/status-M8%20four%20targets-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **当前状态（必须读）**：`0.0.1`，**M6**。**四个发射目标全部接通，都能产出可执行文件；但部分用例仍编译失败。**
+> **当前状态（必须读）**：`0.0.1`，**M8**。LLVM IR / Rust / C / Go 四目标全部接通并可产出可执行文件；`go run ./seed gate` 当前 **1 项失败**（`TestPython前端四目标一致` 的「成绩」「排序」两例在 python3 运行期失败），其余门禁通过。
 >
 > | 层 | 状态 |
 > |---|---|
-> | ① 词法 | ✅ 已实现（`seed/lex`，1131 行） |
-> | ② 语法 | ✅ 已实现（`seed/parse`，2444 行） |
-> | ③ 名字解析 | ✅ 已实现（`seed/check/names.go`，450 行） |
-> | ④ 类型检查 | ✅ 已实现（`seed/check/types.go`，595 行）+ ARC 分析（`arc.go`，130 行） |
-> | ⑤ 单态化 | 🟡 部分（泛型走 `check` 层实例化，未独立成遍） |
-> | ⑥ 降级到 `.sir` | ✅ 已实现（`seed/lower`，837 行），`.sir` 校验器 428 行 |
-> | ⑦ 四发射器 | ✅ **四目标全部接通**（`seed/emit`，4336 行）：LLVM IR / Go / C / Rust |
-> | ⑧ 目标编译 | ✅ `build` 调下游工具链产出可执行文件（Arm64 Mach-O 实测可运行） |
-> | ⑨ 运行时 | 🟡 分代 GC、M:N 协程调度、异常与 Result（`seed/rt`，压力测试通过） |
-> | ⑩ 源语言转换 | 🟡 Python → Serica（`seed/convert/python.go`，914 行） |
+> | ① 词法 | ✅ 已实现 |
+> | ② 语法 | ✅ 已实现（16 句式 / 27 种段） |
+> | ③ 名字解析 | ✅ 已实现 |
+> | ④ 类型检查 | ✅ 已实现（结果对账、真假算术拦截） |
+> | ⑤ 单态化 | 🟡 部分：泛型真单态化未做，E4020 编译期拒绝 |
+> | ⑥ 降级到 `.sir` | ✅ 已实现（三层 IR 可导出） |
+> | ⑦ 四发射器 | ✅ LLVM IR / Go / C / Rust |
+> | ⑧ 目标编译 | ✅ `build` 调下游工具链产出可执行文件 |
+> | ⑨ 运行时 | 🟡 分代 GC、M:N 协程、异常与 Result |
+> | ⑩ 源语言转换 | 🟡 Python / JS / Go / C / Rust / Dart 前端部分落地 |
 >
-> **代码规模**：`seed/` 全部 **13680 行** Go（含 17 个 `func Test`），另 `seed/rt/runtime_c.txt` 369 行 C 运行时模板。
+> **代码规模**：`seed/` 当前 **40562 行** Go（含 **36 个 `func Test`**），另 `seed/rt/runtime_c.txt` 596 行 C 运行时模板。
 >
-> **一致性套件实测**：`serica test tests/一致性` → **条目 122（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9），通过 112 / 运行 112，跳过 10，失败 0**，另挂起 1 条（`err-029` 注释句号，规格内部冲突，待人决）。
+> **实测**：一致性 **199/199**（跳过 1，失败 0）；标准库 **45/45**；四目标 **180/180**；内置名 **140/140**（35 名 × 4 目标）；示例 **10/10**。
 >
-> **逐目标实测（62 个正例，各自产出可执行文件才算通过）**：`--target llvm-ir` → **41 成功 / 21 失败**；`--target c` → **34 / 28**；`--target rust` → **26 / 36**；`--target go` → **27 / 35**。四个目标都能产出可执行文件（Arm64 Mach-O，2.4 MB 级）。
+> **标准库**：`std/` 11 个纯 Serica 模块；**§1.4.1 内置名表 35 项全部四目标落地**，未登记名字是编译期错误。
 >
-> **仍是空壳的子命令**：`run`（M6）、`fmt` / `doc` / `pack` / `lsp`（M5）——全部返回「尚未实现」提示，不产生任何产物。`ir` 会打印 `.sir`，`build` 可用。
+> **明确未做**：泛型真单态化（G-04）、数组字符/文本元素四目标一致（G-06）、LLVM 记录栈分配（G-02）、`std` 网络/进程原语、M9 自举、`ACCEPTANCE.sha256` 人工封存；python3 四目标一致当前 1 项失败，不能写成全绿。
 
 ---
 
@@ -78,7 +78,7 @@
 ### 2.3 核心思路
 
 ```text
-.serica 源码 / Python / JS / Go / C
+.serica 源码 / Python / JS / Go / C / Rust / Dart
   │
   ├─① 词法 ────────────────────────→ token 流
   ├─② 语法 ────────────────────────→ AST
@@ -114,7 +114,7 @@
 
 | 不适用 | 原因 |
 |---|---|
-| 现在就想编译运行 Serica 程序 | 名字/类型/单态/降级/发射全未实现 |
+| 现在就想编译运行 Serica 程序 | 四目标可编译并运行；gate 当前 1 项 Python 前端失败 |
 | 想要 Python 语义兼容层 | 边界第 2 条：转换是**改写**不是**兼容**，不提供「Python 的 list 语义」 |
 | 想直接调 `cc` / `clang` 编译 `.serica` | 红线第 3 条：核心必须自研，不许把 Serica 源码喂给 gcc |
 | 需要稳定的版本兼容承诺 | `0.0.1`，无发行版 |
@@ -132,9 +132,10 @@
 
 | 局限 | 影响范围 | 规避方式 |
 |---|---|---|
-| **约三分之一正例编译不过** | 62 个正例：llvm-ir 41 过 / 21 挂，C 34 / 28，Rust 26 / 36，Go 27 / 35 | 失败多为外部设施（线程、通道、内存、汇编块）与「模块里没有 `rule`」两类，逐条补齐中 |
-| **`run` / `fmt` / `doc` / `pack` / `lsp` 仍是空壳** | 无法直接运行、无格式化、无文档生成、无包管理 | 用 `build` 出产物再手工执行 |
-| **一致性套件 total 口径改过两次** | 原声明 120 → 更正 106 → 实测 **122**（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9） | 已按 `serica test` 实测值统一，见 [ERRORS.md](./ERRORS.md) |
+| **定长数组字符/文本元素四目标不一致** | 同一份 `数组〈字符〉〈4〉` 在 LLVM 输出 0、go 输出 20057、c/rust 编译失败（G-06）；整数与小数元素已四目标一致 | 暂用整数或小数元素；字符元素待统一后端表示 |
+| **LLVM 记录存储在堆上** | 语义已按值拷贝（四目标一致，有 `记录_值语义`/`记录_跨函数字段` 两条用例钉住）；与 §1.10.1 括号里的「栈」字面不符 | 分配策略差异，不影响可观察行为；见 G-02 |
+| **列表元素类型只有 `i64`** | `列表〈文本〉`、记录元素列表编译不过 | `std/字典` 设计成整数键；需要文本键时自己编码成整数 |
+| **`fmt` / `doc` / `pack` / `lsp` 仍是占位** | 无格式化、无文档生成、无包管理 | `build` / `run` / `check` 已经可用 |
 | **反例 `err-029` 挂起** | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 已挂起待裁决，不改规格也不改测试 |
 | **无发行版** | 不承诺版本兼容性 | 从源码 `go build` |
 | **自举未开始** | 编译器本体仍是 Go | Go 种子永久保留作引导器（S-01） |
@@ -155,8 +156,8 @@
 | `serica ir <file>` | ✅ | 打印降级后的 `.sir` 文本 |
 | `serica build <file> --target go` | ✅ | 生成 Go 源码，或直接产出可执行文件 |
 | `serica build <file> --target llvm-ir` | ✅ | 生成 LLVM IR 文本，调 `llc` + 链接器产出可执行文件 |
-| `serica build --target c / rust` | 🟡 | 渲染器已写，CLI 报「尚未实现（M5 起逐目标补齐）」 |
-| `serica run <file>` | ❌ M6 | 返回未实现提示 |
+| `serica build --target c / rust` | ✅ | 生成源码并调用下游工具链产出可执行文件 |
+| `serica run <file>` | ✅ | 编译并运行，示例输出与 `.expected` 一致 |
 | `serica fmt <file>` | ❌ M5 | 返回未实现提示，不产生格式化结果 |
 | `serica doc <file>` | ❌ M5 | 同上 |
 | `serica pack` | ❌ M5 | 同上 |
@@ -417,7 +418,7 @@ go build -o serica ./seed/
 ./serica version --check
 ```
 
-预期输出：六项门禁全绿；`VERSION` 与代码内常量一致（`0.0.1`）。
+预期输出：`VERSION` 与代码内常量一致（`0.0.1`）；`gate` 当前 1 项失败（`TestPython前端四目标一致`），其余通过。
 
 ### 7.4 升级
 
@@ -467,11 +468,11 @@ go build -o serica ./seed/
 
 # 3. 跑语法层一致性套件
 ./serica test tests/一致性/ --layer 语法
-# 预期：通过 74 / 运行 74（跳过 32，失败 0）
+# 预期：通过 199 / 运行 199（跳过 1，失败 0）
 
 # 4. 全量门禁
 ./serica gate
-# 预期：六项全 PASS
+# 当前：1 项失败（Python 前端四目标一致），其余通过
 ```
 
 **看一个会失败的例子**：
@@ -488,7 +489,7 @@ go build -o serica ./seed/
 # 预期：已生成 Go 源码（或直接产出可执行文件）
 
 ./serica build tests/示例/加法.serica --target c
-# 预期：目标 c 尚未实现（M5 起逐目标补齐）
+# 预期：调用 cc 产出可执行文件（当前 gate 中 Python 前端两例仍失败）
 ```
 
 ---
