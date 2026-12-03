@@ -37,6 +37,7 @@ type Parser struct {
 	assigned   map[string]bool // 任何段里被赋过值的名字
 	records    map[string]bool // 记录名
 	enums      map[string]bool // 枚举名
+	channels   map[string]bool // 通道名（§1.11.5「接收：通道、目标名」要验证）
 	failedName bool
 
 	lastArgsLabeled bool // 最近一次参数列表是否带「字段：」标签
@@ -51,6 +52,7 @@ func New(tokens []lex.Token) *Parser {
 		assigned: map[string]bool{},
 		records:  map[string]bool{},
 		enums:    map[string]bool{},
+		channels: map[string]bool{},
 	}
 }
 
@@ -81,7 +83,11 @@ func (p *Parser) Parse() (*Article, []Error) {
 			continue
 		}
 		before := p.pos
+		起 := p.current()
 		if s := p.parseSection(); s != nil {
+			if a, ok := s.(interface{ SetAt(int, int) }); ok {
+				a.SetAt(起.Line, 起.Column)
+			}
 			art.Sections = append(art.Sections, s)
 		}
 		if p.pos == before { // 防御：任何分支都必须吃掉 token
@@ -118,6 +124,18 @@ func (p *Parser) next() lex.Token {
 }
 
 func (p *Parser) at(t lex.TokenType) bool { return p.current().Type == t }
+
+// 是名字token 判断当前 token 能否充当篇名/被引用名（标识符或词表词），
+// 用来区分「《数学》」里的篇名与「》」「，」这类标点。
+func (p *Parser) 是名字token() bool {
+	switch p.current().Type {
+	case lex.TOK_书名号开, lex.TOK_书名号闭, lex.TOK_方括号开, lex.TOK_方括号闭,
+		lex.TOK_圆括号闭, lex.TOK_句号, lex.TOK_逗号, lex.TOK_顿号, lex.TOK_分号,
+		lex.TOK_冒号, lex.TOK_EOF:
+		return false
+	}
+	return p.current().Literal != ""
+}
 
 // atWord 判断当前 token 是否是某段关键字词（词表外的句式词，如「否则」）。
 func (p *Parser) atWordOffset(n int, w string) bool {
@@ -271,6 +289,7 @@ func (p *Parser) parseSection() Section {
 				p.errorAt(t, "段序错误：「%s」段不得出现在「%s」段之后（§1.5.3 段序）", name, p.prevName)
 			} else {
 				p.lastRank = r
+				p.prevName = name // 段序错误消息要显示前一段名（此前漏赋值，恒为空串）
 			}
 		}
 	}
@@ -354,7 +373,8 @@ func (p *Parser) parseImport() Section {
 func (p *Parser) parseConst() Section {
 	s := &ConstSection{Name: "常数"}
 	for !isSectionKeyword(p.current().Type) && !p.at(lex.TOK_EOF) {
-		if !p.at(lex.TOK_标识符) {
+		// 常数名可以是标识符，也可以是词表词（如「零值」）——正例 全词.serica 就是这么写的（R-SER-139）
+		if !p.at(lex.TOK_标识符) && !lex.IsWordToken(p.current().Type) {
 			p.errorAt(p.current(), "常数额须以标识符开头，实得「%s」", p.current().Literal)
 			p.next()
 			continue
@@ -389,8 +409,16 @@ func (p *Parser) parseTypeSection() Section {
 		}
 		e := TypeEntry{Name: p.next().Literal}
 		p.eat(lex.TOK_逗号)
-		if p.eat(lex.TOK_记为) {
+		// 正例是 `类型：标识〈目标〉。`（§1.19 反例 24 的对照写法），
+		// `记为` 是早期写法，两条都收（手册只列了 `〈〉` 这一条）
+		if p.at(lex.TOK_尖括号开) {
 			e.BaseType = p.parseTypeRef()
+		} else if p.eat(lex.TOK_记为) {
+			e.BaseType = p.parseTypeRef()
+		}
+		// `类型：甲。` 没有目标类型（§1.19 反例 24）：别名必须写成 `类型：甲〈整数〉。`
+		if e.BaseType == "" {
+			p.errorAt(p.current(), "类型别名「%s」缺少目标类型：应写成 `类型：%s〈整数〉。`（§1.19 反例 24 / E2035）", e.Name, e.Name)
 		}
 		s.Entries = append(s.Entries, e)
 		if p.eat(lex.TOK_顿号) {
@@ -554,11 +582,25 @@ func (p *Parser) parseThread() Section {
 }
 
 func (p *Parser) parseChannel() Section {
-	s := &ChannelSection{Name: "通道"}
+	s := &ChannelSection{Name: "通道", Capacity: "0"}
 	if p.at(lex.TOK_标识符) {
 		s.Name = p.next().Literal
+		p.channels[s.Name] = true
 	}
 	if p.at(lex.TOK_尖括号开) {
+		// 通道声明的 〈…〉 是**容量**（§1.11.5「通道：<名>〈容量〉」），
+		// 不是元素类型——元素类型由首次发送的项推断
+		p.next()
+		var b strings.Builder
+		for !p.at(lex.TOK_尖括号闭) && !p.at(lex.TOK_EOF) {
+			b.WriteString(p.next().Literal)
+		}
+		p.expectQuiet(lex.TOK_尖括号闭)
+		if b.Len() > 0 {
+			s.Capacity = b.String()
+		}
+	} else if p.at(lex.TOK_尖括号开) == false && p.at(lex.TOK_标识符) {
+		// 兼容旧写法：〈类型〉 形式的元素类型声明
 		s.TypeRef = p.parseTypeRef()
 	}
 	p.expect(lex.TOK_句号, "句号")
@@ -637,10 +679,16 @@ func (p *Parser) parseMatch() Section {
 		}
 	}
 	p.inMatch = old
-	if len(s.Cases) > 0 && s.Fallback == nil {
-		p.errorAt(p.current(), "匹配段缺少「其他」分支：必须穷尽（§1.5.7 其他）")
-	}
+	// 穷尽性检查移到类型层（§1.5.7 规则 9）：只有拿到被匹配者类型后，
+	// 才能判断「联合/可选/成败列全成员」这个唯一例外。parser 层一律放过。
 	return s
+}
+
+// 定位置 给刚解析出的语句回填起始行列（诊断三行要用，§9.3）。
+func (p *Parser) 定位置(st Statement, 行, 列 int) {
+	if s, ok := st.(interface{ SetAt(int, int) }); ok {
+		s.SetAt(行, 列)
+	}
 }
 
 func (p *Parser) parseCaseBody(kind string) []Statement {
@@ -650,7 +698,9 @@ func (p *Parser) parseCaseBody(kind string) []Statement {
 		if t == lex.TOK_EOF || t == lex.TOK_段结束 || t == lex.TOK_情形 || t == lex.TOK_其他 || isSectionKeyword(t) {
 			break
 		}
+		起 := p.current()
 		if st, ok := p.parseStatement(); ok && st != nil {
+			p.定位置(st, 起.Line, 起.Column)
 			body = append(body, st)
 		} else if !ok {
 			return body
@@ -754,11 +804,6 @@ func (p *Parser) parseAssembly() Section {
 			p.errorAt(p.current(), "汇编段缺少「汇编结束。」：汇编段必须显式收束（§1.5.4）")
 			break
 		}
-		if strings.ContainsAny(p.current().Literal, " 	,#") {
-			p.errorAt(p.current(), "汇编段内重复出现「汇编结束。」：一个系统段只允许一个汇编块（§1.5.4）")
-			p.next()
-			break
-		}
 		s.Code += p.next().Literal + "\n"
 	}
 	return s
@@ -794,11 +839,13 @@ func (p *Parser) parseContainer(kind string) []Statement {
 				kind, strings.TrimSuffix(p.current().Literal, "："))
 			break
 		}
+		起 := p.current()
 		st, ok := p.parseStatement()
 		if !ok {
 			break
 		}
 		if st != nil {
+			p.定位置(st, 起.Line, 起.Column)
 			body = append(body, st)
 		}
 	}
@@ -1053,9 +1100,24 @@ func (p *Parser) parseStatement() (Statement, bool) {
 		return &ChannelStmt{Op: "发送", Ch: ch, Value: v}, true
 	case lex.TOK_接收:
 		if p.peek(1).Type != lex.TOK_方括号开 {
-			p.errorAt(t, "「接收」的用法错误：接收须写作「接收【通道】」（§1.6 通道）")
-			p.skipToSentenceEnd()
-			return nil, false
+			// 手册 §1.11.5：`接收：通道、目标名。` —— 通道须已声明，收到后写目标名。
+			p.next()
+			p.eat(lex.TOK_冒号)
+			ch := ""
+			if p.at(lex.TOK_标识符) {
+				ch = p.next().Literal
+			}
+			if !p.channels[ch] {
+				p.errorAt(t, "「接收」的用法错误：「%s」不是通道，接收只用于通道（§1.11.5）", ch)
+				p.skipToSentenceEnd()
+				return nil, false
+			}
+			if !p.eat(lex.TOK_逗号) {
+				p.expect(lex.TOK_顿号, "顿号")
+			}
+			目标 := p.parseExpr()
+			p.stmtEnd()
+			return &ChannelStmt{Op: "接收", Ch: ch, Value: 目标}, true
 		}
 		p.next()
 		v := p.parseArgList()
@@ -1176,11 +1238,13 @@ func (p *Parser) parseBranch(kind string) []Statement {
 			p.errorAt(p.current(), "%s 分支内不得写容器段：分支只允许简单句（§1.6）", kind)
 			break
 		}
+		起 := p.current()
 		st, ok := p.parseSimpleStatement()
 		if !ok {
 			break
 		}
 		if st != nil {
+			p.定位置(st, 起.Line, 起.Column)
 			body = append(body, st)
 		}
 		if p.eat(lex.TOK_逗号) {
@@ -1207,6 +1271,10 @@ func (p *Parser) parseSimpleStatement() (Statement, bool) {
 	case lex.TOK_标识符:
 		return p.parseIdentStmt()
 	case lex.TOK_停止循环, lex.TOK_跳过本次, lex.TOK_返回, lex.TOK_抛出:
+		return p.parseStatement()
+	// 集合操作是词表词（不是普通标识符），语义上就是「调用」：
+	// §1.6 句式 3 的分支允许调用，所以它们也得能写进分支里（R-SER-158）
+	case lex.TOK_追加, lex.TOK_删除, lex.TOK_插入:
 		return p.parseStatement()
 	case lex.TOK_记为, lex.TOK_如果:
 		if t == lex.TOK_记为 {
@@ -1236,7 +1304,7 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 		p.assigned[name] = true
 		return &AssignStmt{Target: name, Value: v}, true
 	case lex.TOK_尖括号开:
-		p.parseTypeRef()
+		类型 := p.parseTypeRef()
 		if !p.expect(lex.TOK_记为, "记为") {
 			p.skipToSentenceEnd()
 			return nil, false
@@ -1244,7 +1312,7 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 		v := p.parseExpr()
 		p.stmtEnd()
 		p.assigned[name] = true
-		return &AssignStmt{Target: name, Value: v}, true
+		return &AssignStmt{Target: name, Type: 类型, Value: v}, true
 	case lex.TOK_的:
 		p.next()
 		if p.eat(lex.TOK_第) {
@@ -1263,6 +1331,10 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 		// 字段访问：「甲的数据记为…」或「甲的数据的第1项记为…」
 		f := p.next().Literal
 		var idx Expr
+		// 字段后还能再跟一层「的」接下标（§1.8.2：记录字段里的列表元素）
+		if p.at(lex.TOK_的) && p.peek(1).Type == lex.TOK_第 {
+			p.next()
+		}
 		if p.eat(lex.TOK_第) {
 			p.noMergeTail = true // 禁止把「项」并进下标名字
 			idx = p.parseExpr()
@@ -1389,7 +1461,12 @@ func (p *Parser) parseMul() Expr {
 
 func (p *Parser) parseUnary() Expr {
 	switch p.current().Type {
-	case lex.TOK_不是, lex.TOK_取反, lex.TOK_负:
+	case lex.TOK_不是:
+		// `不是` 是逻辑非，优先级低于比较：`不是甲等于0` = `不是(甲等于0)`（§1.7.2 / R-SER-132）
+		op := p.next().Literal
+		return &UnaryExpr{Op: op, Operand: p.parseCompare()}
+	case lex.TOK_取反, lex.TOK_负:
+		// 取反 / 负 是算术一元，优先级最高
 		op := p.next().Literal
 		return &UnaryExpr{Op: op, Operand: p.parseUnary()}
 	}
@@ -1435,6 +1512,52 @@ func (p *Parser) parsePostfix() Expr {
 func (p *Parser) parsePrimary() Expr {
 	t := p.current()
 	switch t.Type {
+	case lex.TOK_原子加, lex.TOK_原子换:
+		// 原子的表达式形态（§1.11.6：`原子加`/`原子换` 都返回旧值）。
+		// 例句 `旧值记为原子加：计数、1。` 的右值是这里的表达式，不是语句。
+		p.next()
+		p.expect(lex.TOK_冒号, "冒号")
+		名 := ""
+		if p.at(lex.TOK_标识符) {
+			名 = p.next().Literal
+		} else {
+			p.errorAt(p.current(), "「原子」操作缺少目标名：须写「原子加：名、值。」（§1.11.6）")
+		}
+		if !p.eat(lex.TOK_逗号) {
+			p.expect(lex.TOK_顿号, "顿号")
+		}
+		v := p.parseExpr()
+		op := "加"
+		if t.Type == lex.TOK_原子换 {
+			op = "换"
+		}
+		return &AtomicExpr{Op: op, Name: 名, Val: v}
+	case lex.TOK_书名号开:
+		// 跨篇引用（§1.9.3）：《篇名》的 名 【参数…】
+		p.next()
+		篇 := ""
+		if p.是名字token() {
+			篇 = p.next().Literal
+		} else {
+			p.errorAt(p.current(), "跨篇引用缺少篇名：《》内须写篇名（§1.9.3）")
+		}
+		p.expectQuiet(lex.TOK_书名号闭)
+		if !p.at(lex.TOK_的) {
+			p.errorAt(p.current(), "跨篇引用必须写「《%s》的」前缀，不允许省略（§1.9.3）", 篇)
+			return &CrossRefExpr{Article: 篇}
+		}
+		p.next()
+		名 := ""
+		if p.是名字token() {
+			名 = p.next().Literal
+		} else {
+			p.errorAt(p.current(), "跨篇引用缺少名字：《%s》的 后须写被引用的名字（§1.9.3）", 篇)
+		}
+		引用 := &CrossRefExpr{Article: 篇, Name: 名}
+		if p.at(lex.TOK_方括号开) {
+			引用.Args = p.parseArgList()
+		}
+		return 引用
 	case lex.TOK_数字:
 		p.next()
 		return &NumberLit{Value: t.Literal, IsFloat: strings.ContainsAny(t.Literal, ".．")}
@@ -1475,7 +1598,8 @@ func (p *Parser) parsePrimary() Expr {
 			name += p.parseTypeRef()
 		}
 		if p.at(lex.TOK_方括号开) {
-			return &CallExpr{Name: name, Args: p.parseArgList()}
+			// 字面量：数组〈整数〉【90、85、77】，长度 = 元素个数（§1.8.2.1）
+			return &ArrayLit{TypeName: name, Items: p.parseArgList()}
 		}
 		if p.at(lex.TOK_尖括号开) {
 			// 定量声明：数组〈整数〉〈3〉

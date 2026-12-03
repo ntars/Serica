@@ -12,10 +12,21 @@ var 内置集 = map[string]bool{}
 
 func init() {
 	for _, w := range lex.BuiltinNames() {
+		// 内置名在 .sir 里保留中文原名（lower 不拼音化），两种形态都登记，
+		// 兼容 C/Python/JS/Go 前端转换出来的拼音名。
+		内置集[w] = true
 		内置集[Name(w)] = true
 	}
 	for _, w := range lex.WordList() {
 		内置集[Name(w)] = true
+	}
+	// 带标签类型的运行时构造（§1.8.2.2）：lower 把 可选/联合/成败 的构造降成
+	// 这些 rt_ 调用，函数体里的校验会把它当成用户写的名字，必须登记成内置
+	for _, w := range []string{
+		"rt_opt_make", "rt_opt_make_f", "rt_opt_tag", "rt_opt_val",
+		"rt_opt_val_f", "rt_opt_checked_val", "rt_opt_checked_val_f",
+	} {
+		内置集[w] = true
 	}
 }
 
@@ -35,6 +46,14 @@ func Validate(n *Node) []Error {
 	var 版本, 档案 bool
 	类型名 := map[string]bool{}
 	全局名 := map[string]bool{}
+	// `常数：` 声明的名字在整个模块内可见（手册 §1.9：篇级名），
+	// 必须在遍历函数体之前就进作用域——否则规则段里的 `循环：只要结果大于上限。`
+	// 会报「名字未定义：上限」，而 SIR 里 const 子句确实排在 func 之后（R-SER-206）
+	for _, 子 := range n.List[2:] {
+		if 子.Head() == "const" && 子.At(1) != nil {
+			全局名[子.At(1).Atom] = true
+		}
+	}
 	for _, 子 := range n.List[2:] {
 		switch 子.Head() {
 		case "version":
@@ -84,6 +103,13 @@ func Validate(n *Node) []Error {
 			错误 = append(错误, 校验类型(子, 类型名)...)
 		case "func", "generic":
 			错误 = append(错误, 校验函数(子, 类型名, 函数名, 全局名)...)
+		case "expect":
+			// 例段的期望值（§1.6.6）：emit 层拿来比对，SIR 层只校验表达式
+			if len(子.List) >= 3 {
+				错误 = append(错误, 校验表达式(子.List[2], 拷贝布尔(全局名))...)
+			}
+		case "output":
+			// `输出：` 段的名字清单，只为 emit 层的例段断言服务（§1.6.6）
 		case "const":
 			错误 = append(错误, 校验常量(子)...)
 		case "global":
@@ -95,6 +121,19 @@ func Validate(n *Node) []Error {
 				错误 = append(错误, Error{Line: 位置行(子), Message: fmt.Sprintf("类型引用缺失：「%s」未定义", 类型文本(子.At(2)))})
 			}
 			全局名[子.At(1).Atom] = true
+		case "chan-decl":
+			// `通道：名〈容量〉。`（§1.11.5）：名字进全局名表，容量必须是整数常量
+			if len(子.List) < 3 {
+				错误 = append(错误, Error{Line: 位置行(子), Message: "chan-decl 子句缺名字或容量"})
+				continue
+			}
+			if 名 := 子.At(1); 名 != nil {
+				全局名[名.Atom] = true
+				已见[名.Atom] = true
+			}
+		case "asm":
+			// `系统：` 段在篇级时这里会出现 asm 子句。汇编内容按原文照搬（S-017），
+			// 校验只保证结构合法，不对内容做语法检查。
 		case "version", "profile", "name":
 		case "example":
 			if 体 := 子.At(1); 体 != nil && 体.Head() == "body" {
@@ -139,6 +178,19 @@ func 校验类型(n *Node, 类型名 map[string]bool) []Error {
 			}
 		}
 	case "enum", "union":
+		// enum 成员是原子名；union 成员是 (member 名 类型)，类型在第三位（R-SER-136）
+		if 体.Head() == "union" {
+			for _, m := range 体.List[1:] {
+				if m.IsAtom() {
+					continue
+				}
+				类 := m.At(2)
+				if 类 != nil && !类型已知(类, 类型名) {
+					错误 = append(错误, Error{Line: 位置行(m), Message: fmt.Sprintf("类型引用缺失：「%s」未定义", 类型文本(类))})
+				}
+			}
+			break
+		}
 		for _, m := range 体.List[1:] {
 			if m.IsAtom() {
 				continue
@@ -221,6 +273,10 @@ func 校验函数(n *Node, 类型名 map[string]bool, 函数名 map[string]bool,
 	for k := range 全局 {
 		已定义[k] = true
 	}
+	// 记录/联合名在构造位置充当构造器（`(call 记录名 (labeled 字段 值)…)`），算已定义。
+	for k := range 类型名 {
+		已定义[k] = true
+	}
 	if 参数 != nil {
 		for _, p := range 参数.List[1:] {
 			if p.At(0) != nil {
@@ -253,6 +309,14 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 			}
 			已定义[st.At(1).Atom] = true
 		case "set", "set-index":
+			// set-index 的目标可以是表达式（记录字段里的列表），交给表达式校验
+			if st.At(1) != nil && st.At(1).Atom == "" {
+				错误 = append(错误, 校验表达式(st.At(1), 已定义)...)
+				for i := 2; i < len(st.List); i++ {
+					错误 = append(错误, 校验表达式(st.List[i], 已定义)...)
+				}
+				continue
+			}
 			if st.At(1) != nil && !已定义[st.At(1).Atom] {
 				错误 = append(错误, Error{Line: 位置行(st), Message: fmt.Sprintf("名字未定义：「%s」在 let 之前被写", st.At(1).Atom)})
 			}
@@ -306,8 +370,25 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 					}
 				}
 			}
+		case "abort":
+			if st.At(1) != nil {
+				错误 = append(错误, 校验表达式(st.At(1), 已定义)...)
+			}
 		case "break", "continue", "return-unit", "print", "lock", "unlock",
 			"chan-send", "chan-receive", "atomic-加", "atomic-换", "index":
+		case "set-field":
+			// (set-field 名 字段 值)：名字与值要查，字段名是记录字段标识符
+			if len(st.List) >= 2 {
+				错误 = append(错误, 校验表达式(st.List[1], 已定义)...)
+			}
+			if len(st.List) >= 4 {
+				错误 = append(错误, 校验表达式(st.List[3], 已定义)...)
+			}
+		case "expect":
+			// 例段的期望值（§1.6.6）：只校验右值表达式
+			if len(st.List) >= 3 {
+				错误 = append(错误, 校验表达式(st.List[2], 已定义)...)
+			}
 		case "unsupported":
 		default:
 			错误 = append(错误, Error{Line: 位置行(st), Message: fmt.Sprintf("未知语句「%s」", st.Head())})
@@ -334,6 +415,9 @@ func 校验表达式(x *Node, 已定义 map[string]bool) []Error {
 		跳过[1] = true
 	case "cast":
 		跳过[2] = true
+	case "labeled":
+		// 记录/联合构造的字段名不是变量引用
+		跳过[1] = true
 	case "address", "deref", "field":
 		// field 的第二个子是字段名
 		if x.Head() == "field" {

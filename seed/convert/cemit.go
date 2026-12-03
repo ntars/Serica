@@ -51,6 +51,7 @@ type c转换 struct {
 	文件名  string
 	需辅助  map[string]bool
 	临时数  int
+	固定名表 map[string]string // 记录名/字段名：同一个原名必须始终映射到同一个 Serica 名
 }
 
 // ============================ 名字与变量 ============================
@@ -339,6 +340,11 @@ func (t *c转换) 转换() (string, error) {
 
 	var b strings.Builder
 	b.WriteString("《转换结果》\n\n")
+	// 记录段要排在设定段之前（段序表 §1.3：记录/枚举/联合 是第 4 段，设定是第 6 段）
+	for _, 记 := range t.程序.记录 {
+		b.WriteString(t.发射记录(记))
+		b.WriteString("\n")
+	}
 	var 段 []string
 	for _, v := range t.变量序 {
 		段 = append(段, v.Serica+"〈"+v.类型+"〉")
@@ -499,7 +505,7 @@ func (t *c转换) 扫调用(体 []*c句, 回调 func(string) error) error {
 // 全局声明 登记全局变量并生成初始化语句（写进「规则」段开头）。
 func (t *c转换) 全局声明(d *c声明) error {
 	for _, 项 := range d.项 {
-		v := t.变量(全局键(项.名), 项.名, d.基, len(项.维) > 0, 项.维)
+		v := t.变量(全局键(项.名), 项.名, t.字段类型(d.基), len(项.维) > 0, 项.维)
 		文, err := t.初始化(v, d.基, 项)
 		if err != nil {
 			return err
@@ -606,6 +612,8 @@ func (t *c转换) 句(s *c句) (string, error) {
 		return t.表达式句(s)
 	case "如果":
 		return t.如果句(s)
+	case "匹配":
+		return t.匹配句(s)
 	case "循环":
 		return t.循环句(s)
 	case "做":
@@ -631,7 +639,7 @@ func (t *c转换) 声明句(s *c句) (string, error) {
 	d := s.声明类
 	var 出 []string
 	for _, 项 := range d.项 {
-		v := t.变量(t.局部键(项.名), 项.名, d.基, len(项.维) > 0, 项.维)
+		v := t.变量(t.局部键(项.名), 项.名, t.字段类型(d.基), len(项.维) > 0, 项.维)
 		文, err := t.初始化(v, d.基, 项)
 		if err != nil {
 			return "", err
@@ -700,8 +708,15 @@ func (t *c转换) 左值(e *c式) (string, error) {
 			return "", err
 		}
 		return 文, nil
+	case "成员":
+		// 记录字段赋值：`s.a = 1;` → `s的a记为1。`（§1.8.3）
+		文, _, err := t.式(e)
+		if err != nil {
+			return "", err
+		}
+		return 文, nil
 	}
-	return "", fmt.Errorf("第 %d 行：赋值目标必须是变量或数组元素", e.行)
+	return "", fmt.Errorf("第 %d 行：赋值目标必须是变量、数组元素或记录字段", e.行)
 }
 
 func (t *c转换) 赋值句(e *c式) (string, error) {
@@ -794,6 +809,87 @@ func 只含返回(体 []*c句) bool {
 // 「如果 C 返回X 否则 …」这种守卫形态会被摊平成顺序语句：
 // Serica 允许「如果…，返回…。」不带「否则」，于是 else-if 链可以逐条落成守卫句，
 // 既不需要提升函数，也不会丢掉外层函数的 return。
+// 发射记录 生成 `记录：S。` + 每个成员一条 `<名>〈<类型>〉。`（§1.8.3）。
+func (t *c转换) 发射记录(记 *c记录) string {
+	var b strings.Builder
+	b.WriteString("记录：" + t.固定名(记.名) + "。\n")
+	for _, 字 := range 记.字段 {
+		型 := t.字段类型(字.基)
+		if len(字.维) > 0 {
+			// 字段是数组：记录字段的类型写作 列表（Serica 的记录字段是值类型，
+			// 定长数组字段没有对应写法，退成列表并在报告里说明）
+			型 = "列表"
+		}
+		// 记录段的成员是裸句 `<名>〈<类型>〉。`，没有 `字段：` 前缀（§1.8.3）
+		b.WriteString(t.固定名(字.名) + "〈" + 型 + "〉。\n")
+	}
+	// 记录段没有 `段结束。`：成员一直延续到下一个段头（§1.8.3）
+	return b.String()
+}
+
+// 固定名 给记录名与字段名分配稳定的 Serica 名（占名 每次调用都会新分配）。
+func (t *c转换) 固定名(原 string) string {
+	if 名, ok := t.固定名表[原]; ok {
+		return 名
+	}
+	// 与变量同一条路：先汉字化再占名，否则 ASCII 名会漏进 Serica 源码（E1009）
+	名 := t.占名(汉字化(原))
+	t.固定名表[原] = 名
+	return 名
+}
+
+// 找记录 按 Serica 类型名找结构体定义。
+func (t *c转换) 找记录(型 string) *c记录 {
+	型 = strings.TrimPrefix(型, "结构:")
+	for _, 记 := range t.程序.记录 {
+		if t.固定名(记.名) == 型 || 记.名 == 型 {
+			return 记
+		}
+	}
+	return nil
+}
+
+// 字段类型 把字段的基类型映射成 Serica 类型词。
+func (t *c转换) 字段类型(基 string) string {
+	if 名, ok := strings.CutPrefix(基, "结构:"); ok {
+		return t.固定名(名)
+	}
+	return 基
+}
+
+// 匹配句 把 switch 落成 Serica 的匹配段（§1.6 句式 12）。
+//
+// 每个 case 一个「情形<常量>：」分支，default 落成「其他：」。
+// Serica 的分支不穿透，所以 C 里依赖 fallthrough 的写法在解析阶段就被拒。
+func (t *c转换) 匹配句(s *c句) (string, error) {
+	被匹配, _, err := t.式(s.式)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("匹配：" + 被匹配 + "。\n")
+	for _, 分支 := range s.情形 {
+		if 分支.值 == "" {
+			b.WriteString("其他：\n")
+		} else {
+			b.WriteString("情形" + 分支.值 + "：\n")
+		}
+		for _, 内 := range 分支.体 {
+			// switch 里的 break 已经由分支边界表达，不再单独发射
+			if 内.类 == "中断" {
+				continue
+			}
+			文, err := t.句(内)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(文)
+		}
+	}
+	b.WriteString("段结束。\n")
+	return b.String(), nil
+}
+
 func (t *c转换) 如果句(s *c句) (string, error) {
 	var b strings.Builder
 	for s.类 == "如果" && 只含返回(s.体) {

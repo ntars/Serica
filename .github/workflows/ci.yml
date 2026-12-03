@@ -1,0 +1,96 @@
+name: CI
+
+# 手册 §9.5 的五个 job，一一对应：
+#   build / test / consistency / gate / nobinaries
+# 另加一套 full-acceptance（门禁 + 一致性 + 标准库 + 四目标 + 诊断 + 三层 IR + 语义 + 示例 + fmt/doc）
+# 覆盖 scripts/acceptance/all.sh 的全部步骤，失败即阻断。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  build:
+    name: build（go build + go vet）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./seed/...
+
+  test:
+    name: test（go test）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+
+  consistency:
+    name: consistency（一致性套件）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run ./seed test tests/一致性/
+
+  gate:
+    name: gate（五项门禁）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run ./seed gate
+
+  nobinaries:
+    name: nobinaries（编译产物不入库）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 检查追踪的文件里没有二进制产物
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '^(serica$|.*\.(ll|o|a)$)'; then
+            echo "错误：编译产物被提交进仓库（R-SER-14）"
+            exit 1
+          fi
+          echo "OK：没有二进制产物入库"
+
+  acceptance:
+    name: acceptance（全量验收）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 安装 clang（LLVM 目标需要）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: 安装 rustc（Rust 目标需要）
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: 构建编译器
+        run: make build
+      - name: 全量验收
+        run: bash scripts/acceptance/all.sh

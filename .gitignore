@@ -7,6 +7,11 @@ seed/serica
 *.so
 *.dylib
 
+# build 省略 -o 时的默认产物（SERICA 名名的可执行文件）落在当前目录
+/迭代器_遍历
+/数学_阶乘
+/加法
+
 # 构建目录
 bin/
 build/
@@ -30,3 +35,10 @@ build/
 
 # 用户私有配置
 .env.*
+
+# 转换器本地编译产物（tools/convertgo 用 go build 会在根目录留一份）
+/convertgo
+
+# Python 缓存（转换器为脚本，不入库）
+__pycache__/
+*.pyc

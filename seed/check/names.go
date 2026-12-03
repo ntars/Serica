@@ -12,6 +12,14 @@ import (
 	"serica/seed/parse"
 )
 
+// 禁名成员 是 §1.9.6 第 2 条点名的四个内置成员名。不能直接复用 内置成员名 整张表：
+// 那张表还含 `值`、`错误`、`载荷`，而 tests/示例/栈.serica 正是用 `值` 当名字，
+// 手册的禁名名单只有这四个（R-SER-197）
+var 禁名成员 = map[string]bool{"有值": true, "无值": true, "成功": true, "失败": true}
+
+// 是保留名 内置名与四个禁名成员都不许当标识符（§1.9.6 第 2 条 / E3006）
+func 是保留名(s string) bool { return 内置名[s] || 禁名成员[s] }
+
 // Error 是名字/类型层的诊断。位置信息尚未进 AST，行号列号记 0（见 ERRORS R-SER-38）。
 type Error struct {
 	Line    int
@@ -50,7 +58,7 @@ var 词表词 = map[string]bool{}
 var 成员名 = map[string]bool{}
 
 // 内置成员名：可选/成败 这类带标签容器的成员，名字层无法区分容器类型，交给类型层判定
-var 内置成员名 = map[string]bool{"值": true, "有值": true, "成功": true, "失败": true, "错误": true, "载荷": true}
+var 内置成员名 = map[string]bool{"值": true, "有值": true, "无值": true, "成功": true, "失败": true, "错误": true, "载荷": true}
 
 // 名表 是名字解析过程的状态。
 type 名表 struct {
@@ -58,12 +66,14 @@ type 名表 struct {
 	字段  map[string]bool // 全篇记录字段名的并集（字段不存在 → E3009）
 	有导入 bool
 	错误  []Error
+	行   int // 当前语句起始行（诊断三行用，§9.3）
+	列   int
 }
 
 func 新名表() *名表 { return &名表{篇级: map[string]bool{}, 字段: map[string]bool{}} }
 
 func (t *名表) 报(格式 string, 参数 ...any) {
-	t.错误 = append(t.错误, Error{Message: fmt.Sprintf(格式, 参数...)})
+	t.错误 = append(t.错误, Error{Line: t.行, Column: t.列, Message: fmt.Sprintf(格式, 参数...)})
 }
 
 // Names 做两遍名字解析：先收集全篇篇级名，再逐段检查引用（§1.9.5）。
@@ -77,6 +87,11 @@ func Names(art *parse.Article) []Error {
 // 收集 第一遍：篇级名字、记录字段、枚举成员、参数与遮蔽。
 func (t *名表) 收集(art *parse.Article) {
 	for _, sec := range art.Sections {
+		if h, ok := sec.(interface{ At() (int, int) }); ok {
+			if 行, 列 := h.At(); 行 > 0 {
+				t.行, t.列 = 行, 列
+			}
+		}
 		switch s := sec.(type) {
 		case *parse.ImportSection:
 			t.有导入 = true
@@ -98,7 +113,7 @@ func (t *名表) 收集(art *parse.Article) {
 					}
 					字段[f.Name] = true
 					t.字段[f.Name] = true
-					if 内置名[f.Name] {
+					if 是保留名(f.Name) {
 						t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", f.Name)
 					}
 				}
@@ -115,7 +130,7 @@ func (t *名表) 收集(art *parse.Article) {
 				if 成员[e.Name] {
 					t.报("枚举成员重复：「%s」（§1.5.5 枚举成员不得重名）", e.Name)
 				}
-				if 内置名[e.Name] {
+				if 是保留名(e.Name) {
 					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", e.Name)
 				}
 				成员[e.Name] = true
@@ -133,7 +148,7 @@ func (t *名表) 收集(art *parse.Article) {
 				if 成员[e.Name] {
 					t.报("名字重复：联合「%s」的成员「%s」重复声明（§1.9.2）", 段显示名(s.Name, s.Entries), e.Name)
 				}
-				if 内置名[e.Name] {
+				if 是保留名(e.Name) {
 					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", e.Name)
 				}
 				成员[e.Name] = true
@@ -149,7 +164,7 @@ func (t *名表) 收集(art *parse.Article) {
 			}
 		case *parse.ExportSection:
 			for _, n := range s.Names {
-				if 内置名[n] {
+				if 是保留名(n) {
 					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", n)
 				}
 			}
@@ -167,7 +182,7 @@ func (t *名表) 收集(art *parse.Article) {
 		case *parse.GenericSection:
 			t.登记篇级(s.Name, "通用")
 			for _, p := range s.TypeParams {
-				if 内置名[p] {
+				if 是保留名(p) {
 					t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", p)
 				}
 			}
@@ -183,7 +198,7 @@ func (t *名表) 收集参数(段名 string, 参数 []parse.FuncParam) {
 			t.报("名字重复：%s 的参数「%s」重复声明（§1.9.2）", 段名, p.Name)
 		}
 		见[p.Name] = true
-		if 内置名[p.Name] {
+		if 是保留名(p.Name) {
 			t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", p.Name)
 		}
 		if t.篇级[p.Name] {
@@ -207,7 +222,7 @@ func (t *名表) 登记篇级(名, 类 string) {
 	if 名 == "" {
 		return
 	}
-	if 内置名[名] {
+	if 是保留名(名) {
 		t.报("内置名不可重定义：「%s」是内置名/词表词，不能作%s名（E3001 / §1.9.6）", 名, 类)
 		return
 	}
@@ -258,7 +273,8 @@ func (t *名表) 检查段(sec parse.Section) {
 	case *parse.TrySection:
 		t.检查体(s.Name, nil, s.Body)
 		if s.Catch != nil {
-			t.检查体(s.Catch.Name, nil, s.Catch.Body)
+			// §1.12.2：`错误` 是出错段里自动绑定的文本名，不需声明
+			t.检查体含(s.Catch.Name, nil, s.Catch.Body, "错误")
 		}
 		if s.Finally != nil {
 			t.检查体(s.Finally.Name, nil, s.Finally.Body)
@@ -269,6 +285,20 @@ func (t *名表) 检查段(sec parse.Section) {
 		t.检查体(s.Name, nil, s.Body)
 	case *parse.ThreadSection:
 		t.检查体(s.Name, nil, s.Body)
+	}
+}
+
+// 检查体含 同 检查体，另外预置若干「段内自动绑定名」（`出错：` 的 `错误`）。
+func (t *名表) 检查体含(段名 string, 参数 []parse.FuncParam, 体 []parse.Statement, 自动 ...string) {
+	局部 := map[string]bool{}
+	for _, 名 := range 自动 {
+		局部[名] = true
+	}
+	for _, p := range 参数 {
+		局部[p.Name] = true
+	}
+	for _, st := range 体 {
+		t.检查语句(st, 局部, 参数, 段名)
 	}
 }
 
@@ -283,21 +313,33 @@ func (t *名表) 检查体(段名 string, 参数 []parse.FuncParam, 体 []parse.
 }
 
 func (t *名表) 检查语句(st parse.Statement, 局部 map[string]bool, 参数 []parse.FuncParam, 段名 string) {
+	if h, ok := st.(interface{ At() (int, int) }); ok {
+		if 行, 列 := h.At(); 行 > 0 {
+			t.行, t.列 = 行, 列
+		}
+	}
 	switch s := st.(type) {
 	case *parse.AssignStmt:
-		for _, p := range 参数 {
-			if p.Name == s.Target {
-				t.报("禁止遮蔽：%s 内的「%s」与参数同名（§1.9.2 遮蔽）", 段名, s.Target)
+		// 字段写（`册子的位置记为…`）与索引写（`甲的第1项记为…`）是改既有对象，
+		// 不引入新名字，因此不参与遮蔽判断，也不登记到局部表。
+		改既有 := s.Field != "" || s.Index != nil
+		if !改既有 {
+			for _, p := range 参数 {
+				if p.Name == s.Target {
+					t.报("禁止遮蔽：%s 内的「%s」与参数同名（§1.9.2 遮蔽）", 段名, s.Target)
+				}
 			}
-		}
-		if 内置名[s.Target] {
-			t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", s.Target)
+			if 是保留名(s.Target) {
+				t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", s.Target)
+			}
 		}
 		if s.Index != nil {
 			t.检查项(s.Index, 局部)
 		}
 		t.检查项(s.Value, 局部)
-		局部[s.Target] = true
+		if !改既有 {
+			局部[s.Target] = true
+		}
 	case *parse.IfStmt:
 		t.检查项(s.Condition, 局部)
 		for _, b := range s.ThenBody {
@@ -357,8 +399,12 @@ func (t *名表) 检查语句(st parse.Statement, 局部 map[string]bool, 参数
 				t.检查语句(b, 局部, 参数, 段名)
 			}
 			if v.Catch != nil {
+				内 := map[string]bool{"错误": true}
+				for k := range 局部 {
+					内[k] = true
+				}
 				for _, b := range v.Catch.Body {
-					t.检查语句(b, 局部, 参数, 段名)
+					t.检查语句(b, 内, 参数, 段名)
 				}
 			}
 			if v.Finally != nil {
@@ -390,7 +436,7 @@ func 基名(名 string) string {
 
 func (t *名表) 检查调用(名 string, 实参 []parse.Expr, 局部 map[string]bool) {
 	名 = 基名(名)
-	if !t.已定义(名, 局部) && !内置名[名] && !词表词[名] && !成员名[名] {
+	if !t.已定义(名, 局部) && !是保留名(名) && !词表词[名] && !成员名[名] {
 		if t.有导入 {
 			t.报("跨篇引用必须写「《篇名》的」前缀：「%s」不在本篇（§1.9.3）", 名)
 			return
@@ -411,7 +457,7 @@ func (t *名表) 检查项(e parse.Expr, 局部 map[string]bool) {
 	case nil:
 		return
 	case *parse.IdentRef:
-		if !t.已定义(x.Name, 局部) && !内置名[x.Name] && !词表词[x.Name] && !成员名[x.Name] {
+		if !t.已定义(x.Name, 局部) && !是保留名(x.Name) && !词表词[x.Name] && !成员名[x.Name] {
 			t.报("名字未定义：「%s」没有在篇级、参数或本段「记为」中出现过（§1.9）", x.Name)
 		}
 	case *parse.CallExpr:
