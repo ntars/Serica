@@ -299,7 +299,7 @@ type js函数 struct {
 
 type js声明 struct {
 	名   string
-	初值 *js式
+	初值  *js式
 	有初值 bool
 	行   int
 }
@@ -320,16 +320,16 @@ type js句 struct {
 }
 
 type js式 struct {
-	类  string // 整数 小数 文本 真假 空值 名 数组 下标 成员 调用 二元 一元 赋值 三元 自增
-	行  int
-	文  string
-	整  int64
-	小  float64
-	真  bool
-	左  *js式
-	右  *js式
-	三  *js式
-	参  []*js式
+	类 string // 整数 小数 文本 真假 空值 名 数组 下标 成员 调用 二元 一元 赋值 三元 自增
+	行 int
+	文 string
+	整 int64
+	小 float64
+	真 bool
+	左 *js式
+	右 *js式
+	三 *js式
+	参 []*js式
 }
 
 // ============================ JS 语法 ============================
@@ -1113,14 +1113,14 @@ func ConvertJS(路径 string) (string, error) {
 		return "", fmt.Errorf("转换失败：JS 语法分析失败：%v", err)
 	}
 	t := &js转换{
-		程:    程,
-		已用名:  map[string]bool{},
-		变量表:  map[string]*js变量{},
-		函数表:  map[string]*js函数项{},
-		说明:   map[string]string{},
-		需辅助:  map[string]bool{},
-		名字表:  map[string]string{},
-		文件名:  strings.TrimSuffix(js文件名(路径), ".js"),
+		程:   程,
+		已用名: map[string]bool{},
+		变量表: map[string]*js变量{},
+		函数表: map[string]*js函数项{},
+		说明:  map[string]string{},
+		需辅助: map[string]bool{},
+		名字表: map[string]string{},
+		文件名: strings.TrimSuffix(js文件名(路径), ".js"),
 	}
 	源码, err := t.转换()
 	if err != nil {

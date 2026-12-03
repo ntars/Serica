@@ -5,13 +5,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"serica/seed/check"
 	"serica/seed/convert"
+	"serica/seed/diag"
+	"serica/seed/docgen"
 	"serica/seed/emit"
+	"serica/seed/format"
 	"serica/seed/lex"
+	"serica/seed/link"
 	"serica/seed/lower"
+	"serica/seed/lsp"
+	"serica/seed/packer"
 	"serica/seed/parse"
 	"serica/seed/rt"
 	"serica/seed/sir"
@@ -24,22 +32,36 @@ func printUsage() {
   lex   <文件>              输出 token 流
   check <文件>              词法 + 语法 + 名字 + 类型
   ir    <文件>              输出 IR 文本
-  build <文件> -o <产物> --target <目标> [-O0|-O1|-O2]
+  build <文件> -o <产物> --target <目标> [-O0|-O1|-O2] [--检查泄漏]
   run   <文件> [--参数 …]   编译并运行
-  fmt   <文件> [--check]    格式化
-  doc   <文件>              生成阅读版（HTML）
+  fmt   <文件> [--check]    格式化（§1.2.1：3.14 → 3．14）
+  doc   <文件>              生成 Markdown 文档 [-o out.md]
   test  <目录>              跑例段
   pack  <目录>              打包
   lsp                       语言服务（stdio）
+  version [--check]         版本，--check 核对 VERSION 文件
+  words [--count]           词表计数（判据 3，总 115）
+  symbols [--count]         符号表计数（判据 4，13 类）
+  gate                      五项门禁
+  perf  <文件> [--轮数 N]   性能门禁（§9.6：词法50ms/语法100ms/类型200ms/全链1s/内存100MB）
 
-全局开关：
-  --严格    禁止一切未定义行为，自举与 CI 必开
-  --检查泄漏   运行时统计未释放块
-  --无异常    裸机用，抛出变终止
-  --启用自动内存 裸机打开 ARC
-  --保留类型信息 保留泛型实例的类型名（调试用）
-  --目标 <目标>   见手册 3.1
-  --诊断格式 简/详 默认详（三行）
+已实现的开关：
+  --target <目标>   llvm-ir | go | c | rust（build 与 run 共用）
+  --参数 …          run 传给程序的命令行参数
+  --profile <档>    std | bare（bare 退出码 2）
+  --check           fmt/version 的核对模式（fmt 已实现）
+  --count           words/symbols 的计数模式
+  --检查泄漏        build/run 时在入口尾部打印未释放块报告（已实现，手册 §1.10.3）
+  perf <文件>       性能门禁四段耗时 + 内存峰值（手册 §9.6）
+  --无异常          build/run 时把「抛出」降级成「终止」、尝试段只留 body（已实现，§1.12.3）
+  --确认            acceptance --seal 的人工确认位
+
+手册规定的 CLI 命令实现状态：
+  lex / check / ir / build / run / fmt / doc / test 已实现
+  pack / lsp 尚未实现（手册 §7.3 排在 M7 之后）
+
+手册规定但本版未实现的开关（写进来只为对齐规格，传了不生效）：
+  --严格 / --启用自动内存 / --保留类型信息 / --诊断格式 / --目标（用 --target）
 `)
 }
 
@@ -95,48 +117,55 @@ func cmdCheck(args []string) {
 	}
 }
 
-// 解析一篇 依次跑词法、语法，把全部诊断打到 stdout；返回 nil 表示两层都通过。
+// 解析一篇 依次跑词法、语法、导入链接、名字、类型、语义，把全部诊断打到 stdout；
+// 返回非 nil 表示全层通过。
 func 解析一篇(filename string) (*parse.Article, bool) {
-	source, err := os.ReadFile(filename)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", filename, err)
-		return nil, false
-	}
-
-	l := lex.New(string(source))
-	tokens, errors := l.Tokenize()
-	if len(errors) > 0 {
-		for _, e := range errors {
-			fmt.Printf("%s\n", e.Error())
+	源码, _ := os.ReadFile(filename)
+	article, 链接错 := link.Load(filename)
+	if len(链接错) > 0 {
+		for _, e := range 链接错 {
+			打诊断(filename, 源码, e.Line, e.Column, e.Code(), e.Message)
 		}
-		return nil, false
+		return article, false
 	}
-
-	p := parse.New(tokens)
-	article, parseErrors := p.Parse()
-	if len(parseErrors) > 0 {
-		for _, e := range parseErrors {
-			fmt.Printf("%s\n", e.Error())
-		}
+	if article == nil {
 		return nil, false
 	}
 
 	if 诊断 := check.Names(article); len(诊断) > 0 {
 		for _, e := range 诊断 {
-			fmt.Printf("%s:%d:%d [%s] %s\n", filepath.Base(filename), e.Line, e.Column, e.Code(), e.Message)
+			打诊断(filename, 源码, e.Line, e.Column, e.Code(), e.Message)
 		}
 		return article, false
 	}
 
 	if 诊断 := check.Types(article); len(诊断) > 0 {
 		for _, e := range 诊断 {
-			fmt.Printf("%s:%d:%d [%s] %s\n", filepath.Base(filename), e.Line, e.Column, e.Code(), e.Message)
+			打诊断(filename, 源码, e.Line, e.Column, e.Code(), e.Message)
 		}
 		return article, false
 	}
 
-	fmt.Fprintf(os.Stderr, "%s: 词法 %d tokens，语法通过，名字通过，类型通过\n", filepath.Base(filename), len(tokens))
+	if 诊断 := check.Semantics(article); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			打诊断(filename, 源码, e.Line, e.Column, e.Code(), e.Message)
+		}
+		return article, false
+	}
+
+	fmt.Fprintf(os.Stderr, "%s: 导入 %d 处，语法通过，名字通过，类型通过，语义通过\n", filepath.Base(filename), 数导入(article))
 	return article, true
+}
+
+// 数导入 统计一篇里「导入：」段的项数，用于进度行。
+func 数导入(art *parse.Article) int {
+	n := 0
+	for _, sec := range art.Sections {
+		if s, ok := sec.(*parse.ImportSection); ok {
+			n += len(s.Imports)
+		}
+	}
+	return n
 }
 
 // cmdARC 打印 ARC 插入点（手册 §1.10.2 的五条规则）。
@@ -625,6 +654,7 @@ func exprListToString(exprs []parse.Expr) string {
 func cmdIR(args []string) {
 	层 := 2
 	输出 := ""
+	目标 := "llvm-ir"
 	var 文件 string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -638,6 +668,11 @@ func cmdIR(args []string) {
 				i++
 				输出 = args[i]
 			}
+		case "--target":
+			if i+1 < len(args) {
+				i++
+				目标 = args[i]
+			}
 		default:
 			文件 = args[i]
 		}
@@ -650,11 +685,33 @@ func cmdIR(args []string) {
 	if !ok {
 		os.Exit(1)
 	}
-	if 层 != 2 {
-		fmt.Printf("第 %d 层尚未实现（M5 之后）\n", 层)
-		os.Exit(1)
+	// 三层 IR 各自可独立导出（手册 §2.2 / 判据 5 / R-SER-04）：
+	//   L1 = Serica AST（本语言自己的树），L2 = .sir，L3 = 目标语言源码
+	if 层 == 1 {
+		printAST(文章, 0)
+		return
 	}
 	模块 := lower.Lower(文章)
+	if 层 == 3 {
+		源码, err := 目标源码(模块, 目标)
+		if err != nil {
+			fmt.Printf("第 3 层生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		if 输出 != "" {
+			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写文件失败：%v\n", err)
+				os.Exit(1)
+			}
+			return
+		}
+		fmt.Print(源码)
+		return
+	}
+	if 层 != 2 {
+		fmt.Printf("第 %d 层不存在：三层 IR 只有 1（AST）/2（.sir）/3（目标源码）\n", 层)
+		os.Exit(2)
+	}
 	if 错误 := sir.Validate(模块); len(错误) > 0 {
 		for _, e := range 错误 {
 			fmt.Println(e.Error())
@@ -705,14 +762,23 @@ func cmdBuild(args []string) {
 		fmt.Println("用法：serica build <file.serica> [--target llvm-ir] [-o out]")
 		os.Exit(2)
 	}
-	文件 := args[0]
+	// 参数顺序无关：标志与其值先行识别，剩下的第一个位置参数是源文件。
+	文件 := ""
 	目标 := "llvm-ir"
+	配置 := "std"
 	输出 := ""
-	for i := 1; i < len(args); i++ {
+	查泄漏 := false
+	无异常 := false
+	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--target":
 			if i+1 < len(args) {
 				目标 = args[i+1]
+				i++
+			}
+		case "--profile":
+			if i+1 < len(args) {
+				配置 = args[i+1]
 				i++
 			}
 		case "-o", "--output":
@@ -720,13 +786,47 @@ func cmdBuild(args []string) {
 				输出 = args[i+1]
 				i++
 			}
+		case "--检查泄漏":
+			查泄漏 = true
+		case "--无异常":
+			无异常 = true
+		default:
+			if 文件 == "" && !strings.HasPrefix(args[i], "-") {
+				文件 = args[i]
+			}
 		}
+	}
+	// `--检查泄漏`（手册 §1.10.3）：打开时发射器在入口尾部插运行时报告；发射后立刻复位。
+	if 查泄漏 {
+		emit.SetLeakCheck(true)
+		defer emit.SetLeakCheck(false)
+	}
+	// `--无异常`（手册 §1.12.3）：抛出降级成终止、尝试段只留 body；降级后立刻复位。
+	if 无异常 {
+		lower.SetNoException(true)
+		defer lower.SetNoException(false)
+	}
+	// §2.5 双 profile：std 是 v0.x 唯一可编译的 profile；bare 未实现时必须显式拒绝（R-SER-15）。
+	switch 配置 {
+	case "std":
+	case "bare":
+		fmt.Fprintln(os.Stderr, "错误：profile `bare` 在本版未实现。")
+		fmt.Fprintln(os.Stderr, "      当前只有 `std` 可用：serica build --profile std")
+		fmt.Fprintln(os.Stderr, "      原因与重新评估的前置条件见 docs/profile-bare.md")
+		os.Exit(2)
+	default:
+		fmt.Fprintf(os.Stderr, "错误：未知 profile `%s`；本版只支持 std（bare 未实现，见 docs/profile-bare.md）\n", 配置)
+		os.Exit(2)
+	}
+	if 文件 == "" {
+		fmt.Println("用法：serica build <file.serica> [--target llvm-ir|go|c|rust] [--profile std] [-o out]")
+		os.Exit(2)
 	}
 	switch 目标 {
 	case "llvm-ir", "go", "c", "rust":
 	default:
-		fmt.Printf("目标 %s 尚未实现（M5 起逐目标补齐）\n", 目标)
-		os.Exit(1)
+		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust）\n", 目标)
+		os.Exit(2)
 	}
 	文, 好 := 解析一篇(文件)
 	if !好 {
@@ -740,13 +840,13 @@ func cmdBuild(args []string) {
 		os.Exit(1)
 	}
 	if 目标 == "c" {
-		源码, err := emit.EmitC(根)
+		源码, err := 目标源码(根, "c")
 		if err != nil {
 			fmt.Printf("代码生成失败：%v\n", err)
 			os.Exit(1)
 		}
 		if 输出 == "" {
-			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+			输出 = 默认产物(文件)
 		}
 		if strings.HasSuffix(输出, ".c") {
 			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
@@ -782,13 +882,13 @@ func cmdBuild(args []string) {
 		return
 	}
 	if 目标 == "rust" {
-		源码, err := emit.EmitRust(根)
+		源码, err := 目标源码(根, "rust")
 		if err != nil {
 			fmt.Printf("代码生成失败：%v\n", err)
 			os.Exit(1)
 		}
 		if 输出 == "" {
-			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+			输出 = 默认产物(文件)
 		}
 		if strings.HasSuffix(输出, ".rs") {
 			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
@@ -824,13 +924,13 @@ func cmdBuild(args []string) {
 		return
 	}
 	if 目标 == "go" {
-		源码, err := emit.EmitGo(根)
+		源码, err := 目标源码(根, "go")
 		if err != nil {
 			fmt.Printf("代码生成失败：%v\n", err)
 			os.Exit(1)
 		}
 		if 输出 == "" {
-			输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+			输出 = 默认产物(文件)
 		}
 		if strings.HasSuffix(输出, ".go") {
 			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
@@ -872,7 +972,7 @@ func cmdBuild(args []string) {
 		os.Exit(1)
 	}
 	if 输出 == "" {
-		输出 = strings.TrimSuffix(filepath.Base(文件), ".serica")
+		输出 = 默认产物(文件)
 	}
 	if strings.HasSuffix(输出, ".ll") {
 		if err := os.WriteFile(输出, []byte(ir), 0o644); err != nil {
@@ -912,29 +1012,437 @@ func cmdBuild(args []string) {
 	fmt.Printf("%s: 已生成可执行文件\n", 输出)
 }
 
+// cmdRun 编译并运行（手册 §3.2 / §12.1：serica run <file> [--参数 …]）。
+// 流程与 cmdBuild 的 llvm-ir 分支一致，只在最后一步执行产物并把退出码透传。
 func cmdRun(args []string) {
-	fmt.Println("运行时尚未实现（M6）")
-	os.Exit(1)
+	if len(args) == 0 {
+		fmt.Println("用法：serica run <file.serica> [--target llvm-ir|go|c|rust] [--参数 …]")
+		os.Exit(2)
+	}
+	文件 := args[0]
+	// `--target` 是**本命令自己的**标志，不能像原来那样落进「程序参数」——
+	// 否则 `serica run x --target go` 会把 --target 和 go 当成程序的两个参数，
+	// 四个后端其实一个都没跑（全部走默认 llvm-ir）。验收脚本里的「四目标」
+	// 检查因此一直假通过（R-SER-163）。
+	目标 := "llvm-ir"
+	var 程序参数 []string
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--target":
+			if i+1 < len(args) {
+				目标 = args[i+1]
+				i++
+			}
+		case "--参数", "--":
+			程序参数 = append(程序参数, args[i+1:]...)
+			i = len(args)
+		case "--检查泄漏", "--无异常":
+			// 两个开关在下面统一处理
+		default:
+			程序参数 = append(程序参数, args[i])
+		}
+	}
+	开关 := map[string]bool{}
+	for _, a := range args {
+		if a == "--检查泄漏" || a == "--无异常" {
+			开关[a] = true
+		}
+	}
+	if 开关["--检查泄漏"] {
+		emit.SetLeakCheck(true)
+		defer emit.SetLeakCheck(false)
+	}
+	if 开关["--无异常"] {
+		lower.SetNoException(true)
+		defer lower.SetNoException(false)
+	}
+	if _, err := os.Stat(文件); err != nil {
+		fmt.Printf("错误：无法读取文件 %s: %v\n", 文件, err)
+		os.Exit(1)
+	}
+	switch 目标 {
+	case "llvm-ir":
+	case "go", "c", "rust":
+		// 非 LLVM 目标：借 cmdBuild 生成可执行文件再跑
+		临时, err := os.MkdirTemp("", "serica-run-")
+		if err != nil {
+			fmt.Printf("建临时目录失败：%v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(临时)
+		产物 := filepath.Join(临时, "prog")
+		// cmdBuild 的「已生成可执行文件」打在 stdout 上，会把运行结果的
+		// 逐字节比对污染掉；构建期间的输出一律改道 stderr
+		原Stdout := os.Stdout
+		os.Stdout = os.Stderr
+		cmdBuild([]string{文件, "--target", 目标, "-o", 产物})
+		os.Stdout = 原Stdout
+		运行 := exec.Command(产物, 程序参数...)
+		运行.Stdout = os.Stdout
+		运行.Stderr = os.Stderr
+		运行.Stdin = os.Stdin
+		if err := 运行.Run(); err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				os.Exit(ee.ExitCode())
+			}
+			fmt.Printf("运行失败：%v\n", err)
+			os.Exit(1)
+		}
+		return
+	default:
+		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust）\n", 目标)
+		os.Exit(2)
+	}
+	文, 好 := 解析一篇(文件)
+	if !好 {
+		os.Exit(1)
+	}
+	根 := lower.Lower(文)
+	if 诊断 := sir.Validate(根); len(诊断) > 0 {
+		for _, e := range 诊断 {
+			fmt.Printf("%s:%s\n", filepath.Base(文件), e.Error())
+		}
+		os.Exit(1)
+	}
+	ir, err := emit.Emit(根)
+	if err != nil {
+		fmt.Printf("代码生成失败：%v\n", err)
+		os.Exit(1)
+	}
+	临时, err := os.MkdirTemp("", "serica-run-")
+	if err != nil {
+		fmt.Printf("建临时目录失败：%v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(临时)
+	ll路径 := filepath.Join(临时, "prog.ll")
+	rt路径 := filepath.Join(临时, "runtime.c")
+	产物 := filepath.Join(临时, "prog")
+	if err := os.WriteFile(ll路径, []byte(ir), 0o644); err != nil {
+		fmt.Printf("写 IR 失败：%v\n", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(rt路径, []byte(rt.Source()), 0o644); err != nil {
+		fmt.Printf("写运行时失败：%v\n", err)
+		os.Exit(1)
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		fmt.Println("找不到 clang；请先安装 LLVM 工具链")
+		os.Exit(1)
+	}
+	编译 := exec.Command(clang, "-O1", "-o", 产物, ll路径, rt路径)
+	编译.Stderr = os.Stderr
+	if err := 编译.Run(); err != nil {
+		fmt.Printf("clang 失败：%v\n", err)
+		os.Exit(1)
+	}
+	运行 := exec.Command(产物, 程序参数...)
+	运行.Stdout = os.Stdout
+	运行.Stderr = os.Stderr
+	运行.Stdin = os.Stdin
+	if err := 运行.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			os.Exit(ee.ExitCode())
+		}
+		fmt.Printf("运行失败：%v\n", err)
+		os.Exit(1)
+	}
 }
 
 func cmdFmt(args []string) {
-	fmt.Println("格式化器尚未实现（M5）")
-	os.Exit(1)
+	核对 := false
+	var 文件们 []string
+	for _, a := range args {
+		switch a {
+		case "--check", "-c":
+			核对 = true
+		default:
+			文件们 = append(文件们, a)
+		}
+	}
+	if len(文件们) == 0 {
+		fmt.Fprintln(os.Stderr, "错误：需要指定文件（用法：serica fmt <file> [--check]）")
+		os.Exit(1)
+	}
+	改数 := 0
+	for _, 文件 := range 文件们 {
+		源, err := os.ReadFile(文件)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", 文件, err)
+			os.Exit(1)
+		}
+		新 := format.Format(string(源))
+		if 新 == string(源) {
+			if !核对 {
+				fmt.Printf("%s：无需改动\n", 文件)
+			}
+			continue
+		}
+		改数++
+		if 核对 {
+			fmt.Printf("%s：需要格式化（serica fmt %s）\n", 文件, 文件)
+			continue
+		}
+		if err := os.WriteFile(文件, []byte(新), 0o644); err != nil {
+			fmt.Fprintf(os.Stderr, "错误：无法写入文件 %s: %v\n", 文件, err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s：已格式化\n", 文件)
+	}
+	if 核对 && 改数 > 0 {
+		os.Exit(1)
+	}
 }
 
 func cmdDoc(args []string) {
-	fmt.Println("文档生成器尚未实现（M5）")
-	os.Exit(1)
+	var 文件 string
+	var 输出 string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "-o", "--output":
+			if i+1 >= len(args) {
+				fmt.Fprintln(os.Stderr, "错误：-o 需要指定输出文件")
+				os.Exit(1)
+			}
+			i++
+			输出 = args[i]
+		default:
+			文件 = args[i]
+		}
+	}
+	if 文件 == "" {
+		fmt.Fprintln(os.Stderr, "错误：需要指定文件（用法：serica doc <file> [-o out.md]）")
+		os.Exit(1)
+	}
+	源码, err := os.ReadFile(文件)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", 文件, err)
+		os.Exit(1)
+	}
+	符, 词法错 := lex.New(string(源码)).Tokenize()
+	if len(词法错) > 0 {
+		for _, e := range 词法错 {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", 文件, e)
+		}
+		os.Exit(1)
+	}
+	篇, 语法错 := parse.New(符).Parse()
+	if len(语法错) > 0 {
+		for _, e := range 语法错 {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", 文件, e)
+		}
+		os.Exit(1)
+	}
+	文 := docgen.Generate(篇)
+	if 输出 == "" {
+		fmt.Print(文)
+		return
+	}
+	if err := os.WriteFile(输出, []byte(文), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "错误：无法写入文件 %s: %v\n", 输出, err)
+		os.Exit(1)
+	}
+	fmt.Printf("已生成 %s\n", 输出)
+}
+
+// cmdPerf 是手册 §9.6 的性能门禁：内置计时，报四段耗时加内存峰值。
+// 用法：serica perf <file.serica> [--轮数 N]
+func cmdPerf(args []string) {
+	文件 := ""
+	轮数 := 3
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--轮数":
+			if i+1 < len(args) {
+				i++
+				fmt.Sscanf(args[i], "%d", &轮数)
+			}
+		default:
+			if 文件 == "" && !strings.HasPrefix(args[i], "-") {
+				文件 = args[i]
+			}
+		}
+	}
+	if 文件 == "" {
+		fmt.Println("用法：serica perf <file.serica> [--轮数 N]")
+		os.Exit(2)
+	}
+	源, err := os.ReadFile(文件)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "错误：无法读取文件 %s: %v\n", 文件, err)
+		os.Exit(1)
+	}
+	文本 := string(源)
+	行数 := strings.Count(文本, "\n") + 1
+	if 轮数 < 1 {
+		轮数 = 1
+	}
+
+	var 词法最, 语法最, 类型最, 全链最 time.Duration
+	var 峰值 uint64
+	for 轮 := 0; 轮 < 轮数; 轮++ {
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+
+		起 := time.Now()
+		符, 词法错 := lex.New(文本).Tokenize()
+		耗 := time.Since(起)
+		if 耗 > 词法最 {
+			词法最 = 耗
+		}
+		if len(词法错) > 0 {
+			fmt.Fprintf(os.Stderr, "%s: 词法错误 %d 处，无法测性能\n", 文件, len(词法错))
+			os.Exit(1)
+		}
+
+		起 = time.Now()
+		篇, 语法错 := parse.New(符).Parse()
+		耗 = time.Since(起)
+		if 耗 > 语法最 {
+			语法最 = 耗
+		}
+		if len(语法错) > 0 {
+			fmt.Fprintf(os.Stderr, "%s: 语法错误 %d 处，无法测性能\n", 文件, len(语法错))
+			os.Exit(1)
+		}
+
+		起 = time.Now()
+		_ = check.Types(篇)
+		耗 = time.Since(起)
+		if 耗 > 类型最 {
+			类型最 = 耗
+		}
+
+		起 = time.Now()
+		模 := lower.Lower(篇)
+		if _, err := emit.Emit(模); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: 全链失败：%v\n", 文件, err)
+			os.Exit(1)
+		}
+		耗 = time.Since(起)
+		if 耗 > 全链最 {
+			全链最 = 耗
+		}
+
+		runtime.ReadMemStats(&m1)
+		if 用 := m1.HeapAlloc; 用 > 峰值 {
+			峰值 = 用
+		}
+		_ = m0
+	}
+
+	判 := func(名 string, 实 time.Duration, 阈 time.Duration) bool {
+		毫秒 := float64(实.Microseconds()) / 1000
+		标 := "OK"
+		if 实 > 阈 {
+			标 = "超标"
+		}
+		fmt.Printf("%-14s %8.2f ms  阈值 %6.0f ms  %s\n", 名, 毫秒, 阈.Seconds()*1000, 标)
+		return 实 <= 阈
+	}
+	fmt.Printf("（样本 %s：%d 行，取 %d 轮最大值）\n", filepath.Base(文件), 行数, 轮数)
+	好 := 判("词法", 词法最, 50*time.Millisecond)
+	好 = 判("语法", 语法最, 100*time.Millisecond) && 好
+	好 = 判("类型检查", 类型最, 200*time.Millisecond) && 好
+	好 = 判("全链编译", 全链最, time.Second) && 好
+
+	兆 := float64(峰值) / (1024 * 1024)
+	内存标 := "OK"
+	if 兆 > 100 {
+		内存标 = "超标"
+		好 = false
+	}
+	fmt.Printf("%-14s %8.1f MB  阈值  100 MB  %s\n", "内存峰值", 兆, 内存标)
+	if !好 {
+		os.Exit(1)
+	}
 }
 
 func cmdPack(args []string) {
-	fmt.Println("包管理器尚未实现（M5）")
-	os.Exit(1)
+	// 用法：
+	//   serica pack <目录> [-o 包文件]     打包（默认 <目录名>.spkg）
+	//   serica pack --检查 <包文件>        校验包完整性
+	//   serica pack --解包 <包文件> <目录> 解包
+	if len(args) == 0 {
+		fmt.Fprintf(os.Stderr, "用法：serica pack <目录> [-o 包.spkg]\n")
+		fmt.Fprintf(os.Stderr, "      serica pack --检查 <包.spkg>\n")
+		fmt.Fprintf(os.Stderr, "      serica pack --解包 <包.spkg> <目录>\n")
+		os.Exit(2)
+	}
+	if args[0] == "--检查" {
+		if len(args) < 2 {
+			fmt.Fprintf(os.Stderr, "错误：--检查 需要包文件\n")
+			os.Exit(2)
+		}
+		清, 问题, err := packer.Verify(args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "包不可用：%v\n", err)
+			os.Exit(1)
+		}
+		if len(问题) > 0 {
+			for _, q := range 问题 {
+				fmt.Println("损坏：" + q)
+			}
+			os.Exit(1)
+		}
+		fmt.Printf("%s：格式 %s，包名 %s，%d 个文件，完整性通过\n",
+			filepath.Base(args[1]), 清.Schema, 清.Name, len(清.Files))
+		return
+	}
+	if args[0] == "--解包" {
+		if len(args) < 3 {
+			fmt.Fprintf(os.Stderr, "错误：--解包 需要包文件与目标目录\n")
+			os.Exit(2)
+		}
+		清, 写出, err := packer.Unpack(args[1], args[2])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "解包失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s → %s：%d 个文件\n", 清.Name, args[2], len(写出))
+		return
+	}
+	目录 := args[0]
+	输出 := ""
+	for i := 1; i < len(args); i++ {
+		if args[i] == "-o" && i+1 < len(args) {
+			输出 = args[i+1]
+			i++
+		}
+	}
+	清, err := packer.Pack(目录, 输出)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "打包失败：%v\n", err)
+		os.Exit(1)
+	}
+	总 := 0
+	for _, f := range 清.Files {
+		总 += f.Bytes
+	}
+	if 输出 == "" {
+		输出 = 清.Name + ".spkg"
+	}
+	fmt.Printf("%s：%d 个文件，%d 字节 → %s\n", 清.Name, len(清.Files), 总, 输出)
 }
 
 func cmdLSP() {
-	fmt.Println("语言服务尚未实现（M5）")
-	os.Exit(1)
+	// LSP over stdio：诊断走与 `serica check` 同一条管线。
+	// 不打印任何东西到 stdout（那是协议通道）；错误只走 stderr。
+	if err := lsp.Run(os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "lsp：%v\n", err)
+		os.Exit(1)
+	}
+}
+
+// 默认产物 省略 -o 时的输出路径：落 bin/，不污染仓库根目录（R-SER-14 编译产物不入库）。
+func 默认产物(文件 string) string {
+	名 := strings.TrimSuffix(filepath.Base(文件), ".serica")
+	if err := os.MkdirAll("bin", 0o755); err != nil {
+		return 名
+	}
+	return filepath.Join("bin", 名)
 }
 
 func main() {
@@ -975,10 +1483,18 @@ func main() {
 		cmdPack(args)
 	case "lsp":
 		cmdLSP()
+	case "perf":
+		cmdPerf(args)
 	case "gate":
 		os.Exit(runGate(args))
 	case "version":
 		os.Exit(cmdVersion(args))
+	case "words":
+		os.Exit(cmdWords(args))
+	case "symbols":
+		os.Exit(cmdSymbols(args))
+	case "acceptance":
+		os.Exit(cmdAcceptance(args))
 	default:
 		fmt.Fprintf(os.Stderr, "未知命令：%s\n", command)
 		printUsage()
@@ -989,7 +1505,7 @@ func main() {
 // cmdConvert 把其他语言源码转换成 Serica：serica convert <语言> <文件> [-o 输出]。
 func cmdConvert(args []string) {
 	if len(args) < 2 {
-		fmt.Println("用法：serica convert <python|js|c|go> <文件> [-o 输出.serica]")
+		fmt.Println("用法：serica convert <python|js|c|go|rust|dart> <文件> [-o 输出.serica]")
 		os.Exit(1)
 	}
 	语言 := args[0]
@@ -1012,6 +1528,10 @@ func cmdConvert(args []string) {
 		源码, err = convert.ConvertJS(文件)
 	case "go":
 		源码, err = convert.ConvertGo(文件)
+	case "rust", "rs":
+		源码, err = convert.ConvertRust(文件)
+	case "dart":
+		源码, err = convert.ConvertDart(文件)
 	default:
 		err = fmt.Errorf("不支持的语言：%s", 语言)
 	}
@@ -1027,4 +1547,35 @@ func cmdConvert(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("%s: 已转换 %s → Serica\n", 文件, 语言)
+}
+
+// 打诊断 按手册 §9.3 输出一条三行诊断（码位/显示列/建议）。
+// check 层不带行列（AST 无位置，R-SER-38），此时 `行:列` 记 0:0，第二段退化为位置提示。
+func 打诊断(filename string, 源码 []byte, 行, 列 int, 码, 消息 string) {
+	if 行2, 列2, 纯 := diag.SplitPos(消息); 行2 > 0 {
+		行, 列, 消息 = 行2, 列2, 纯
+	}
+	fmt.Print(diag.ThreeLines(filepath.Base(filename), 源码, 行, 列, 码, 消息))
+}
+
+// 目标源码 把 L2 模块发射成 L3 目标语言源码（手册 §2.2 的 L3 层）。
+func 目标源码(模块 *sir.Node, 目标 string) (string, error) {
+	// 发射期的降级提示统一打到 stderr：段被跳过时必须让人看得见（§1.4.6）
+	emit.Warnings = nil
+	defer func() {
+		for _, w := range emit.Warnings {
+			fmt.Fprintf(os.Stderr, "提示：%s\n", w)
+		}
+	}()
+	switch 目标 {
+	case "llvm-ir", "llvm", "":
+		return emit.Emit(模块)
+	case "go":
+		return emit.EmitGo(模块)
+	case "c":
+		return emit.EmitC(模块)
+	case "rust":
+		return emit.EmitRust(模块)
+	}
+	return "", fmt.Errorf("未知目标「%s」：llvm-ir / go / c / rust", 目标)
 }

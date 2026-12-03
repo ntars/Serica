@@ -94,6 +94,25 @@ func (t *c转换) 式(e *c式) (string, string, error) {
 		return 文, 类, err
 	case "调用":
 		return t.调用式(e)
+	case "成员":
+		// 记录字段访问（§1.8.3）：`s.a` → `s的a`
+		基, 基类, err := t.式(e.左)
+		if err != nil {
+			return "", "", err
+		}
+		型 := ""
+		if 记 := t.找记录(基类); 记 != nil {
+			for _, 字 := range 记.字段 {
+				if t.占名(字.名) == t.占名(e.名) || 字.名 == e.名 {
+					型 = t.字段类型(字.基)
+					break
+				}
+			}
+		}
+		if 型 == "" {
+			return "", "", fmt.Errorf("第 %d 行：记录里没有字段「%s」（基类型 %s）", e.行, e.名, 基类)
+		}
+		return 基 + "的" + t.固定名(e.名), 型, nil
 	case "下标":
 		文, err := t.下标名(e)
 		return 文, "整数", err

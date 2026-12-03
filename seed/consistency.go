@@ -43,6 +43,7 @@ var 层已实现 = map[string]bool{
 	"语法": true,
 	"名字": true,
 	"类型": true,
+	"语义": true,
 }
 
 func cmdTest(args []string) int {
@@ -278,6 +279,11 @@ func 跑一条(dir string, c 用例) (bool, string) {
 		}
 		if len(消息) == 0 {
 			for _, e := range check.Types(文章) {
+				消息 = append(消息, e.Error())
+			}
+		}
+		if len(消息) == 0 {
+			for _, e := range check.Semantics(文章) {
 				消息 = append(消息, e.Error())
 			}
 		}

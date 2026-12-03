@@ -82,16 +82,18 @@ func 跑C(t *testing.T, cc, c路径 string) (string, error) {
 // TestC前端明确报错 不支持的构造必须给出带行号的错误，不能静默降级。
 func TestC前端明确报错(t *testing.T) {
 	样本 := map[string]string{
-		"switch":  "int main(void) { int x = 1; switch (x) { case 1: break; } return 0; }",
-		"goto":    "int main(void) { goto 标签; 标签: return 0; }",
-		"递归":      "int f(int n) { if (n <= 1) { return 1; } return n * f(n - 1); }\nint main(void) { return f(3); }",
-		"scanf":   "int main(void) { int x = 0; scanf(\"%d\", &x); return 0; }",
-		"浮点数组":    "int main(void) { double a[3]; a[0] = 1.0; return 0; }",
-		"按位与":     "int main(void) { int a = 6 & 3; return a; }",
-		"带参宏":     "#define M(x) ((x)+1)\nint main(void) { return M(1); }",
-		"结构体":     "struct S { int a; };\nint main(void) { return 0; }",
-		"指针运算":    "int main(void) { int x = 1; int *p = &x; return *p; }",
-		"非字面量格式串": "int main(void) { char *f = \"%d\"; printf(f, 1); return 0; }",
+		"fallthrough": "int main(void) { int x = 1; switch (x) { case 1: x = 2; case 2: break; } return 0; }",
+		"非字面量case":    "int main(void) { int x = 1, y = 2; switch (x) { case y: break; } return 0; }",
+		"goto":        "int main(void) { goto 标签; 标签: return 0; }",
+		"递归":          "int f(int n) { if (n <= 1) { return 1; } return n * f(n - 1); }\nint main(void) { return f(3); }",
+		"scanf":       "int main(void) { int x = 0; scanf(\"%d\", &x); return 0; }",
+		"浮点数组":        "int main(void) { double a[3]; a[0] = 1.0; return 0; }",
+		"按位与":         "int main(void) { int a = 6 & 3; return a; }",
+		"带参宏":         "#define M(x) ((x)+1)\nint main(void) { return M(1); }",
+		"结构体指针成员":     "struct S { int a; };\nint main(void) { struct S s; struct S *p = &s; return p->a; }",
+		"联合":          "union U { int a; };\nint main(void) { return 0; }",
+		"指针运算":        "int main(void) { int x = 1; int *p = &x; return *p; }",
+		"非字面量格式串":     "int main(void) { char *f = \"%d\"; printf(f, 1); return 0; }",
 	}
 	for 名, 源 := range 样本 {
 		t.Run(名, func(t *testing.T) {

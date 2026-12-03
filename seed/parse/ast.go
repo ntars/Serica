@@ -35,10 +35,12 @@ type Article struct {
 // 段（section）— 按手册 4.2，共 28 种标签
 type Section interface {
 	SectionKind() string
+	At() (int, int)
 }
 
 // 导入段
 type ImportSection struct {
+	Span
 	Name    string // 导入：
 	Imports []ImportEntry
 }
@@ -52,6 +54,7 @@ type ImportEntry struct {
 
 // 常数段
 type ConstSection struct {
+	Span
 	Name    string // 常数：
 	Entries []ConstEntry
 }
@@ -65,6 +68,7 @@ type ConstEntry struct {
 
 // 类型段
 type TypeSection struct {
+	Span
 	Name    string // 类型：
 	Entries []TypeEntry
 }
@@ -79,6 +83,7 @@ type TypeEntry struct {
 
 // 记录段
 type RecordSection struct {
+	Span
 	Name    string // 记录：
 	Entries []RecordEntry
 }
@@ -97,6 +102,7 @@ type RecordField struct {
 
 // 枚举段
 type EnumSection struct {
+	Span
 	Name    string // 枚举：
 	Entries []EnumEntry
 }
@@ -110,6 +116,7 @@ type EnumEntry struct {
 
 // 联合段
 type UnionSection struct {
+	Span
 	Name    string // 联合：
 	Entries []UnionEntry
 }
@@ -123,6 +130,7 @@ type UnionEntry struct {
 
 // 输入段
 type InputSection struct {
+	Span
 	Name   string // 输入：
 	Params []InputParam
 }
@@ -136,6 +144,7 @@ type InputParam struct {
 
 // 设定段
 type SetSection struct {
+	Span
 	Name    string // 设定：
 	Entries []SetEntry
 }
@@ -149,6 +158,7 @@ type SetEntry struct {
 
 // 导出段
 type ExportSection struct {
+	Span
 	Name  string   // 导出：
 	Names []string // 标识符列表（导出的名称）
 }
@@ -157,6 +167,7 @@ func (s *ExportSection) SectionKind() string { return "导出" }
 
 // 锁段
 type LockSection struct {
+	Span
 	Name  string   // 锁：
 	Names []string // 标识符列表（加锁的变量名）
 }
@@ -165,6 +176,7 @@ func (s *LockSection) SectionKind() string { return "锁" }
 
 // 线程段
 type ThreadSection struct {
+	Span
 	Name string // 线程：
 	Body []Statement
 }
@@ -173,14 +185,17 @@ func (s *ThreadSection) SectionKind() string { return "线程" }
 
 // 通道段
 type ChannelSection struct {
-	Name    string // 通道：
-	TypeRef string // 通道元素类型
+	Span
+	Name     string // 通道名
+	Capacity string // 〈容量〉：0 = 同步通道（§1.11.5）
+	TypeRef  string // 元素类型；空表示由首次发送推断（§1.11.5）
 }
 
 func (s *ChannelSection) SectionKind() string { return "通道" }
 
 // 函数段
 type FunctionSection struct {
+	Span
 	Name       string // 函数：
 	Params     []FuncParam
 	ResultType string // 结果类型（可选）
@@ -196,6 +211,7 @@ type FuncParam struct {
 
 // 通用段（泛型函数）
 type GenericSection struct {
+	Span
 	Name       string   // 通用：
 	TypeParams []string // 类型参数列表
 	// TypeConstraints 记录每个类型参数声明的约束词（可比较/可复制/可排序/可哈希）
@@ -209,6 +225,7 @@ func (s *GenericSection) SectionKind() string { return "通用" }
 
 // 规则段
 type RuleSection struct {
+	Span
 	Name string // 规则：
 	Body []Statement
 }
@@ -217,6 +234,7 @@ func (s *RuleSection) SectionKind() string { return "规则" }
 
 // 循环段
 type LoopSection struct {
+	Span
 	Name      string // 循环：
 	Condition Expr   // 只要条件（可选，「循环：只要…。」）
 	Body      []Statement
@@ -226,6 +244,7 @@ func (s *LoopSection) SectionKind() string { return "循环" }
 
 // 匹配段
 type MatchSection struct {
+	Span
 	Name     string // 匹配：
 	Subject  Expr   // 被匹配的表达式
 	Cases    []MatchCase
@@ -241,6 +260,7 @@ type MatchCase struct {
 
 // 情形段（匹配分支内的条件）
 type CaseSection struct {
+	Span
 	Name string // 情形：
 	Body []Statement
 }
@@ -249,6 +269,7 @@ func (s *CaseSection) SectionKind() string { return "情形" }
 
 // 其他段（匹配默认分支）
 type OtherSection struct {
+	Span
 	Name string // 其他：
 	Body []Statement
 }
@@ -257,6 +278,7 @@ func (s *OtherSection) SectionKind() string { return "其他" }
 
 // 尝试段
 type TrySection struct {
+	Span
 	Name    string // 尝试：
 	Body    []Statement
 	Catch   *ErrorSection   // 出错：分支（必需）
@@ -267,6 +289,7 @@ func (s *TrySection) SectionKind() string { return "尝试" }
 
 // 出错段（异常处理）
 type ErrorSection struct {
+	Span
 	Name string // 出错：
 	Body []Statement
 }
@@ -275,6 +298,7 @@ func (s *ErrorSection) SectionKind() string { return "出错" }
 
 // 收尾段
 type FinallySection struct {
+	Span
 	Name string // 收尾：
 	Body []Statement
 }
@@ -283,6 +307,7 @@ func (s *FinallySection) SectionKind() string { return "收尾" }
 
 // 并行段
 type ParallelSection struct {
+	Span
 	Name string // 并行：
 	Body []Statement
 }
@@ -291,6 +316,7 @@ func (s *ParallelSection) SectionKind() string { return "并行" }
 
 // 系统段（裸机/硬件相关）
 type SystemSection struct {
+	Span
 	Name string // 系统：
 	Body []Statement
 }
@@ -299,6 +325,7 @@ func (s *SystemSection) SectionKind() string { return "系统" }
 
 // 汇编段
 type AssemblySection struct {
+	Span
 	Name string // 汇编：
 	Code string // 原始汇编代码（原样保留）
 }
@@ -307,6 +334,7 @@ func (s *AssemblySection) SectionKind() string { return "汇编" }
 
 // 例段（示例程序）
 type ExampleSection struct {
+	Span
 	Name string // 例：
 	Body []Statement
 }
@@ -315,6 +343,7 @@ func (s *ExampleSection) SectionKind() string { return "例" }
 
 // 输出段
 type OutputSection struct {
+	Span
 	Name   string // 输出：
 	Values []Expr // 要输出的表达式列表
 }
@@ -441,6 +470,16 @@ type EnumMemberExpr struct {
 
 func (e *EnumMemberExpr) ExprKind() string { return "枚举成员" }
 
+// 跨篇引用（§1.9.3）：`《数学》的平方` 或 `《数学》的平方【3】`。
+// 名字层与链接层负责把它换成同篇引用；下游（降级、发射）看不到这个节点。
+type CrossRefExpr struct {
+	Article string // 篇名（《》内）
+	Name    string // 被引用的名字
+	Args    []Expr // 非空表示跨篇调用
+}
+
+func (c *CrossRefExpr) ExprKind() string { return "跨篇引用" }
+
 // 集合操作
 type CollectionExpr struct {
 	Op     string // 连接、截取、追加、删除、插入、字数、项数
@@ -461,7 +500,8 @@ func (l *LabeledArg) ExprKind() string { return "标签参数" }
 // 定长数组定量声明（数组〈整数〉〈3〉）
 type ArrayLit struct {
 	TypeName string // 元素类型（整数、文本、记录名…）
-	Len      Expr   // 长度（编译期常量）
+	Len      Expr   // 长度（编译期常量）；Items 非空时由元素个数给出
+	Items    []Expr // 字面量元素：数组〈整数〉【90、85、77】（§1.8.2.1）
 }
 
 func (a *ArrayLit) ExprKind() string { return "定长数组" }
@@ -483,12 +523,30 @@ func (n *NullLit) ExprKind() string { return "空值" }
 
 // ===== 语句节点 =====
 
+// Span 是一条语句在源码里的起始位置。诊断三行要用它把插入符对准问题处（§9.3 / R-SER-05）。
+// 内嵌进每个语句结构体后，At 被提升，所有语句自动满足 Statement 接口。
+type Span struct {
+	Line   int
+	Column int
+}
+
+// At 返回语句起始行列。
+func (s Span) At() (int, int) { return s.Line, s.Column }
+
+// SetAt 在语句构造后回填起始位置（parser 在语句循环里统一调用）。
+func (s *Span) SetAt(行, 列 int) { s.Line, s.Column = 行, 列 }
+
+// Empty 判断位置是否还没填。
+func (s Span) Empty() bool { return s.Line == 0 && s.Column == 0 }
+
 type Statement interface {
 	StmtKind() string
+	At() (int, int)
 }
 
 // 嵌套容器段作为语句（规则段里嵌循环/匹配/尝试/并行/系统段，§1.5.2）
 type SectionStmt struct {
+	Span
 	Section Section // 被嵌套的容器段
 }
 
@@ -496,9 +554,11 @@ func (s *SectionStmt) StmtKind() string { return "段" }
 
 // 赋值语句（记为）
 type AssignStmt struct {
+	Span
 	Field  string // 字段名（「甲的数据」赋值时非空）
 	Target string // 标识符名
 	Index  Expr   // 索引（「甲的第1项记为…」时非空，§1.6 句 11）
+	Type   string // 带类型赋值「甲〈整数〉记为…」的声明类型（句式 2），空表示不声明
 	Value  Expr   // 右侧表达式
 }
 
@@ -506,6 +566,7 @@ func (a *AssignStmt) StmtKind() string { return "赋值" }
 
 // 条件语句（如果）
 type IfStmt struct {
+	Span
 	Condition Expr // 条件表达式
 	ThenBody  []Statement
 	ElseBody  []Statement // 否则：分支（可选）
@@ -515,6 +576,7 @@ func (i *IfStmt) StmtKind() string { return "条件" }
 
 // 循环语句
 type LoopStmt struct {
+	Span
 	Body []Statement
 }
 
@@ -522,6 +584,7 @@ func (l *LoopStmt) StmtKind() string { return "循环" }
 
 // 跳出语句（停止循环、跳过本次）
 type BreakStmt struct {
+	Span
 	Kind string // "停止" 或 "跳过"
 }
 
@@ -529,6 +592,7 @@ func (b *BreakStmt) StmtKind() string { return "跳出" }
 
 // 返回语句
 type ReturnStmt struct {
+	Span
 	Value Expr // 返回值（可选，无返回值函数用「返回。」）
 }
 
@@ -536,6 +600,7 @@ func (r *ReturnStmt) StmtKind() string { return "返回" }
 
 // 抛出语句
 type ThrowStmt struct {
+	Span
 	Value Expr // 抛出的异常值
 }
 
@@ -543,6 +608,7 @@ func (t *ThrowStmt) StmtKind() string { return "抛出" }
 
 // 加锁语句
 type LockStmt struct {
+	Span
 	Name string // 标识符名
 }
 
@@ -550,6 +616,7 @@ func (l *LockStmt) StmtKind() string { return "加锁" }
 
 // 解锁语句
 type UnlockStmt struct {
+	Span
 	Name string // 标识符名
 }
 
@@ -557,15 +624,28 @@ func (u *UnlockStmt) StmtKind() string { return "解锁" }
 
 // 原子操作
 type AtomicStmt struct {
+	Span
 	Op   string // "加" 或 "换"
 	Name string // 标识符名
 	Val  Expr   // 值表达式
 }
 
+// AtomicExpr 原子的表达式形态（§1.11.6）：`原子加`/`原子换` 返回旧值。
+// 与 AtomicStmt 同形，区别只在于出现位置——右值位置时旧值不能丢。
+type AtomicExpr struct {
+	Span
+	Op   string
+	Name string
+	Val  Expr
+}
+
+func (*AtomicExpr) ExprKind() string { return "原子" }
+
 func (a *AtomicStmt) StmtKind() string { return "原子操作" }
 
 // 发送/接收语句
 type ChannelStmt struct {
+	Span
 	Op    string // "发送" 或 "接收"
 	Ch    string // 通道名
 	Value Expr   // 发送的值或接收的目标（可选）
@@ -575,6 +655,7 @@ func (c *ChannelStmt) StmtKind() string { return "通道操作" }
 
 // 函数调用语句
 type CallStmt struct {
+	Span
 	Name string // 函数名（标识符或内置名）
 	Args []Expr // 参数列表
 }
@@ -583,6 +664,7 @@ func (c *CallStmt) StmtKind() string { return "调用语句" }
 
 // 输出语句
 type PrintStmt struct {
+	Span
 	Values []Expr // 要输出的表达式列表
 }
 
@@ -590,6 +672,7 @@ func (p *PrintStmt) StmtKind() string { return "输出" }
 
 // 系统调用语句
 type SystemStmt struct {
+	Span
 	Op   string // "中断"、"端口读"、"端口写"、"内存屏障"
 	Args []Expr // 参数列表
 }
