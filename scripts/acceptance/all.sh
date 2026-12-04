@@ -36,10 +36,17 @@ step "自举词法" bash scripts/acceptance/selfhost.sh
 step "运行期错误" bash scripts/acceptance/runtime-errors.sh
 step "四目标" bash scripts/acceptance/four-targets.sh
 SERICA_CASES_DIR=tests/端到端 step "端到端四目标" bash scripts/acceptance/four-targets.sh
+# 跨篇导入：被导入篇与主篇同名时形参/全局的优先级（R-SER-341）。
+# 显式列用例名——目录里还有被导入的篇文件，它们本身不是用例。
+SERICA_CASES_DIR=tests/跨篇 step "跨篇四目标" bash scripts/acceptance/four-targets.sh 跨篇同名 多篇导入 跨篇阶乘
 step "内置覆盖" bash scripts/acceptance/builtins.sh
 step "诊断三行" bash scripts/acceptance/diagnostics.sh
 step "三层IR" bash scripts/acceptance/layers.sh
 step "语义登记" bash scripts/acceptance/semantics.sh
+step "标准库导出" bash scripts/acceptance/stdexport.sh
+step "词表门禁" bash scripts/acceptance/wordtable.sh
+step "命令行参数" bash scripts/acceptance/argv.sh
+step "篇级反例" bash scripts/acceptance/pieces.sh
 step "示例" bash scripts/acceptance/examples.sh
 step "格式化器" bash scripts/acceptance/fmt.sh
 step "文档生成" bash scripts/acceptance/doc.sh

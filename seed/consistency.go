@@ -10,6 +10,7 @@ import (
 
 	"serica/seed/check"
 	"serica/seed/lex"
+	"serica/seed/link"
 	"serica/seed/parse"
 )
 
@@ -44,6 +45,7 @@ var 层已实现 = map[string]bool{
 	"名字": true,
 	"类型": true,
 	"语义": true,
+	"链接": true, // 跨篇链接层（seed/link）：诊断不带行列，属篇级
 }
 
 func cmdTest(args []string) int {
@@ -284,6 +286,16 @@ func 跑一条(dir string, c 用例) (bool, string) {
 		}
 		if len(消息) == 0 {
 			for _, e := range check.Semantics(文章) {
+				消息 = append(消息, e.Error())
+			}
+		}
+	}
+
+	// 链接层：跨篇解析（§1.9.3/§1.9.4）。它建立在语法之上，与名字/类型/语义并列，
+	// 但诊断不带行列（篇级），所以单独成层而不是塞进「名字」。
+	if c.Layer == "链接" && 文章 != nil && len(消息) == 0 {
+		if _, errs := link.Load(path); len(errs) > 0 {
+			for _, e := range errs {
 				消息 = append(消息, e.Error())
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"serica/seed/lex"
+	"strconv"
 )
 
 // Parser 是语法分析器的状态。
@@ -35,10 +36,12 @@ type Parser struct {
 	hasExample bool            // 是否出现过例段
 	outputs    []string        // 输出段里的名字
 	assigned   map[string]bool // 任何段里被赋过值的名字
-	records    map[string]bool // 记录名
-	enums      map[string]bool // 枚举名
-	channels   map[string]bool // 通道名（§1.11.5「接收：通道、目标名」要验证）
-	failedName bool
+	// 例段里被赋过值的名字（§1.5.8：只有落在输出段上的才是期望值）
+	exampleAssigned map[string]bool
+	records         map[string]bool // 记录名
+	enums           map[string]bool // 枚举名
+	channels        map[string]bool // 通道名（§1.11.5「接收：通道、目标名」要验证）
+	failedName      bool
 
 	lastArgsLabeled bool // 最近一次参数列表是否带「字段：」标签
 	noMergeTail     bool // 正在解析「第 <项> 项」的下标，禁止把 项 并进名字
@@ -48,11 +51,12 @@ type Parser struct {
 // New 构造语法分析器。
 func New(tokens []lex.Token) *Parser {
 	return &Parser{
-		tokens:   tokens,
-		assigned: map[string]bool{},
-		records:  map[string]bool{},
-		enums:    map[string]bool{},
-		channels: map[string]bool{},
+		tokens:          tokens,
+		assigned:        map[string]bool{},
+		exampleAssigned: map[string]bool{},
+		records:         map[string]bool{},
+		enums:           map[string]bool{},
+		channels:        map[string]bool{},
 	}
 }
 
@@ -181,6 +185,19 @@ func (p *Parser) stmtEnd() {
 
 func (p *Parser) errorAt(t lex.Token, format string, args ...any) {
 	p.errors = append(p.errors, Error{Line: t.Line, Column: t.Column, Message: fmt.Sprintf(format, args...)})
+}
+
+// 是词表词 判断一段文本是不是词表词（标识符不得与词表词同名，§1.3.12 规则 1）。
+func 是词表词(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, w := range lex.WordList() {
+		if w == s {
+			return true
+		}
+	}
+	return false
 }
 
 // skipTo 跳到句号（含）或段结束（不含）或 EOF，用于错误恢复。
@@ -365,6 +382,12 @@ func (p *Parser) parseImport() Section {
 			p.next()
 			continue
 		}
+		// §1.9.3 L1436：`导入：` 后可跟多个篇名，用 `、` 分隔。
+		// 以前每个导入项后面都硬要句号，`导入：《数学》、《文本》。`
+		// 直接报 E2024「缺少句号」（R-SER-341）。
+		if p.eat(lex.TOK_顿号) || p.eat(lex.TOK_逗号) {
+			continue
+		}
 		p.expect(lex.TOK_句号, "句号")
 	}
 	return s
@@ -516,11 +539,22 @@ func (p *Parser) parseParamList() []InputParam {
 	var out []InputParam
 	for !isSectionKeyword(p.current().Type) && !p.at(lex.TOK_EOF) {
 		if !p.at(lex.TOK_标识符) {
-			p.errorAt(p.current(), "参数须以标识符开头，实得「%s」", p.current().Literal)
+			// 词表词当名字要报 E1012，而不是含糊的「须以标识符开头」（§1.3.12 规则 1）
+			if 是词表词(p.current().Literal) {
+				p.errorAt(p.current(), "标识符不得使用词表词：「%s」是词表词（§1.3.12）", p.current().Literal)
+			} else {
+				p.errorAt(p.current(), "参数须以标识符开头，实得「%s」", p.current().Literal)
+			}
 			p.next()
 			continue
 		}
-		pr := InputParam{Name: p.next().Literal}
+		名tok := p.next()
+		pr := InputParam{Name: 名tok.Literal}
+		// `锁1〈整数〉`：`锁1` 在词法层已经切成 标识符`锁` + 数字`1`，
+		// 这里上下文明确（名字后面只能是 `〈`），可以判定「名字里带 ASCII 数字」（§1.4.1）。
+		if p.at(lex.TOK_数字) {
+			p.errorAt(名tok, "标识符不得包含 ASCII 数字「%s」，标识符只由汉字与下划线组成（§1.4.1）", p.current().Literal)
+		}
 		if p.at(lex.TOK_尖括号开) {
 			pr.TypeRef = p.parseTypeRef()
 		} else {
@@ -760,12 +794,22 @@ func (p *Parser) parseParallel() Section {
 			p.errorAt(p.current(), "容器段未收束：并行段缺少「段结束。」（§1.5.1）")
 			break
 		}
+		起 := p.current()
 		st, ok := p.parseStatement()
 		if !ok {
 			break
 		}
+		// 回填起始行列：并行段的 body 语句以前没有位置，导致段内的诊断
+		// 全部落到段前最后一条语句上，三行渲染的插入符指错行（R-SER-347）。
+		if st != nil {
+			p.定位置(st, 起.Line, 起.Column)
+		}
+		// §1.11.3 规定段内每条语句是一个任务（go 后端就发成一个个 goroutine）。
+		// 加锁/解锁各成一条任务时，Lock 与 Unlock 会落在不同 goroutine，
+		// go 报 `sync: unlock of unlocked mutex`——所以 §1.11.7 的加锁解法
+		// 在并行段内不可用，段内只能各写各的名字（R-SER-222）。
 		if _, isAssign := st.(*AssignStmt); !isAssign {
-			p.errorAt(p.current(), "并行段内每条必须是赋值句：段体只允许赋值（§1.5.9 并行）")
+			p.errorAt(p.current(), "并行段内每条必须是赋值句：段内每条语句是一个任务，锁不能跨任务配对（§1.5.9 并行）")
 		}
 		if st != nil {
 			s.Body = append(s.Body, st)
@@ -914,7 +958,11 @@ func (p *Parser) parseFuncHeader(params *[]FuncParam, result *string) {
 				p.errorAt(p.current(), "参数须以标识符开头，实得「%s」", p.current().Literal)
 				break
 			}
-			fp := FuncParam{Name: p.next().Literal}
+			名tok := p.next()
+			fp := FuncParam{Name: 名tok.Literal}
+			if p.at(lex.TOK_数字) {
+				p.errorAt(名tok, "标识符不得包含 ASCII 数字「%s」，标识符只由汉字与下划线组成（§1.4.1）", p.current().Literal)
+			}
 			if p.at(lex.TOK_尖括号开) {
 				fp.TypeRef = p.parseTypeRef()
 			} else {
@@ -956,7 +1004,15 @@ func (p *Parser) parseExample() Section {
 		if st == nil {
 			continue
 		}
-		if _, isAssign := st.(*AssignStmt); !isAssign {
+		if as, isAssign := st.(*AssignStmt); isAssign {
+			// §1.5.8 L976–983 两条约束：例段的项必须编译期可求值（不许 IO）；
+			// 例段必须至少断言一个输出名，否则这个例段什么也没验。
+			if 名, ok := 扫例段IO(as.Value); ok {
+				p.errorAt(lex.Token{Line: 1, Column: 1},
+					"例段不许 IO：「%s」不是编译期可求值的操作，例段的项只能是字面量、构造、列表字面量或纯函数调用（§1.5.8）", 名)
+			}
+			p.exampleAssigned[as.Target] = true
+		} else {
 			p.errorAt(p.current(), "例段只允许赋值句：例用来给出期望值（§1.5.8）")
 		}
 		s.Body = append(s.Body, st)
@@ -1009,6 +1065,22 @@ func (p *Parser) checkOutputs(art *Article) {
 		}
 		p.errorAt(lex.Token{Line: 1, Column: 1},
 			"例段不符：输出项「%s」在规则段与例段都没有赋值，无法给出期望值（§1.5.8 例）", name)
+	}
+	// §1.5.8 反例表：「例：甲记为1。」但 `输出：` 是 `乙` → 未断言任何输出名，例段无效。
+	// 出现在输出段的名字，其在例段的赋值才是期望值；一个都没落上就什么也没验。
+	if p.hasExample && len(p.outputs) > 0 && len(p.exampleAssigned) > 0 {
+		断言 := false
+		for _, name := range p.outputs {
+			if p.exampleAssigned[name] {
+				断言 = true
+				break
+			}
+		}
+		if !断言 {
+			p.errorAt(lex.Token{Line: 1, Column: 1},
+				"例段无效：例里没有给任何输出项赋期望值（输出项是 %s），这个例段什么也没断言（§1.5.8 反例）",
+				strings.Join(p.outputs, "、"))
+		}
 	}
 }
 
@@ -1117,6 +1189,11 @@ func (p *Parser) parseStatement() (Statement, bool) {
 			}
 			目标 := p.parseExpr()
 			p.stmtEnd()
+			// `接收：通道、目标。` 本身就是把收到的值写进目标名，算一次赋值（§1.11.5）。
+			// 以前没登记，`输出：目标。` 会误报 E2016「在规则段与例段都没有赋值」（R-SER-339）。
+			if id, ok := 目标.(*IdentRef); ok {
+				p.assigned[id.Name] = true
+			}
 			return &ChannelStmt{Op: "接收", Ch: ch, Value: 目标}, true
 		}
 		p.next()
@@ -1352,6 +1429,12 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 		args := p.parseArgList()
 		p.stmtEnd()
 		return &CallStmt{Name: name, Args: args}, true
+	}
+	// `乙1〈整数〉记为2。`：名字在词法层被切成 `乙` + `1`，这里上下文足以判定（R-SER-221）
+	if p.at(lex.TOK_数字) {
+		p.errorAt(p.current(), "标识符不得包含 ASCII 数字「%s」，标识符只由汉字与下划线组成（§1.4.1）", p.current().Literal)
+		p.skipToSentenceEnd()
+		return nil, false
 	}
 	p.errorAt(p.current(), "词表外：语句「%s」后出现「%s」，不在词表内 —— 赋值须用「记为」，调用须写「%s【…】」（§1.6）",
 		name, p.current().Literal, name)
@@ -1596,6 +1679,9 @@ func (p *Parser) parsePrimary() Expr {
 		name := "数组"
 		if p.at(lex.TOK_尖括号开) {
 			name += p.parseTypeRef()
+		} else {
+			// 手册里数组一律带元素类型（`数组〈整数〉`），裸 `数组` 无法确定元素布局（§1.8）
+			p.errorAt(p.current(), "类型引用缺失：`数组` 须带元素类型，写成「数组〈整数〉」（§1.8）")
 		}
 		if p.at(lex.TOK_方括号开) {
 			// 字面量：数组〈整数〉【90、85、77】，长度 = 元素个数（§1.8.2.1）
@@ -1616,6 +1702,15 @@ func (p *Parser) parsePrimary() Expr {
 		if len(args) == 1 {
 			if tl, ok := args[0].(*TextLit); ok && len([]rune(tl.Value)) == 1 {
 				return &CharLit{Value: []rune(tl.Value)[0]}
+			}
+			// 字符是 u32 的 Unicode 标量值（§1.8 类型表）：
+			// 0x110000 以上与代理区 0xD800–0xDFFF 都不是合法标量值
+			if nl, ok := args[0].(*NumberLit); ok && !nl.IsFloat {
+				if v, err := strconv.ParseInt(nl.Value, 10, 64); err == nil {
+					if v < 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) {
+						p.errorAt(p.current(), "字符标量值越界：须在 0..1114111（U+10FFFF）且不落在代理区 0xD800–0xDFFF，实得 %d（§1.8）", v)
+					}
+				}
 			}
 		}
 		return &CallExpr{Name: "字符", Args: args}
@@ -1667,6 +1762,20 @@ func (p *Parser) parsePrimary() Expr {
 			return &CallExpr{Name: name, Args: p.parseArgList()}
 		}
 		return &IdentRef{Name: name}
+	}
+	// 二元运算符出现在「期待一个项」的位置，最常见的成因是把 `（…）` 当分组用了：
+	// 手册 §1.4.5 规定 `（` 只能是注释，所以 `（甲加上乙）乘以丙` 里
+	// `（甲加上乙）` 会被当注释吃掉，落到这里的正是后面的 `乘以`。
+	// 光说「乘以不是项」指不到根因，补一句括号提示（§1.7.4 括号；R-SER-353）。
+	switch t.Type {
+	case lex.TOK_加上, lex.TOK_减去, lex.TOK_乘以, lex.TOK_除以, lex.TOK_取余,
+		lex.TOK_大于, lex.TOK_小于, lex.TOK_不小于, lex.TOK_不大于,
+		lex.TOK_等于, lex.TOK_不等于, lex.TOK_并且, lex.TOK_或者:
+		p.errorAt(t, "无法解析表达式：token 为 %s（「%s」不是项，§1.7）。"+
+			"若这里想用「（…）」分组：括号只用于注释、不能用来分组（§1.7.4），请拆句改写",
+			t.Type.String(), t.Literal)
+		p.next()
+		return nil
 	}
 	p.errorAt(t, "无法解析表达式：token 为 %s（「%s」不是项，§1.7）", t.Type.String(), t.Literal)
 	p.next()
@@ -1764,6 +1873,14 @@ func (p *Parser) parseTypeRef() string {
 	case isTypeWord(t.Type):
 		sb.WriteString(t.Literal)
 		p.next()
+		// 宽度后缀（手册 §1.3 L589「不增词」）：整数8/16/32/64/128、
+		// 正整数8/16/32/64、小数32/64 紧跟在类型词后，是同一类型的宽度，
+		// 不是数组定量那种「正整数、8」两个类型参数。合并成单一类型名，
+		// 让下游看到「正整数8」而非误导的「正整数、8」（R-SER-330）。
+		// 宽度类型的完整语义尚未实现；此处只保证诊断准确。
+		if p.at(lex.TOK_数字) && 是宽度后缀(t.Type, p.current().Literal) {
+			sb.WriteString(p.next().Literal)
+		}
 	case t.Type == lex.TOK_标识符:
 		sb.WriteString(t.Literal)
 		p.next()
@@ -1803,6 +1920,23 @@ func (p *Parser) parseTypeRef() string {
 		sb.WriteString("〉")
 	}
 	return sb.String()
+}
+
+// 是宽度后缀 判断紧跟类型词的数字是否是手册 §1.3 L589 规定的宽度后缀。
+// 整数：8/16/32/64/128；正整数：8/16/32/64；小数：32/64。
+func 是宽度后缀(基 lex.TokenType, 数字 string) bool {
+	var 允许 map[string]bool
+	switch 基 {
+	case lex.TOK_整数:
+		允许 = map[string]bool{"8": true, "16": true, "32": true, "64": true, "128": true}
+	case lex.TOK_正整数:
+		允许 = map[string]bool{"8": true, "16": true, "32": true, "64": true}
+	case lex.TOK_小数:
+		允许 = map[string]bool{"32": true, "64": true}
+	default:
+		return false
+	}
+	return 允许[数字]
 }
 
 func isTypeWord(t lex.TokenType) bool {
@@ -1868,4 +2002,77 @@ func literalOf(e Expr) string {
 		return v.TypeName
 	}
 	return ""
+}
+
+// ── 例段的两条约束（§1.5.8 L976–983）──────────────────────────
+
+// 例段禁用名：含 IO 的内置操作。例段要做的是**编译期**断言，
+// 求值必须纯（字面量、构造、列表字面量、纯函数调用）。
+var 例段禁IO = map[string]bool{
+	"读取文本": true, "写入文本": true, "读取参数": true, "写入错误": true,
+	"读取环境": true, "启动程序": true, "等待程序": true,
+	"打开连接": true, "发送文本": true, "接收文本": true, "关闭连接": true,
+}
+
+// 扫例段IO 递归找表达式里用到的 IO 内置，返回第一个命中的名字。
+func 扫例段IO(e Expr) (string, bool) {
+	switch v := e.(type) {
+	case *CallExpr:
+		if 例段禁IO[v.Name] {
+			return v.Name, true
+		}
+		for _, a := range v.Args {
+			if n, ok := 扫例段IO(a); ok {
+				return n, true
+			}
+		}
+	case *BinaryExpr:
+		if n, ok := 扫例段IO(v.Left); ok {
+			return n, true
+		}
+		if v.Right != nil {
+			if n, ok := 扫例段IO(v.Right); ok {
+				return n, true
+			}
+		}
+	case *UnaryExpr:
+		return 扫例段IO(v.Operand)
+	case *ParenExpr:
+		return 扫例段IO(v.Inner)
+	case *CastExpr:
+		return 扫例段IO(v.Value)
+	case *IndexExpr:
+		if n, ok := 扫例段IO(v.Target); ok {
+			return n, true
+		}
+		return 扫例段IO(v.Index)
+	case *FieldExpr:
+		return 扫例段IO(v.Target)
+	case *CollectionExpr:
+		if n, ok := 扫例段IO(v.Target); ok {
+			return n, true
+		}
+		for _, a := range v.Args {
+			if n, ok := 扫例段IO(a); ok {
+				return n, true
+			}
+		}
+	case *LabeledArg:
+		return 扫例段IO(v.Value)
+	case *ArrayLit:
+		for _, it := range v.Items {
+			if n, ok := 扫例段IO(it); ok {
+				return n, true
+			}
+		}
+		if v.Len != nil {
+			return 扫例段IO(v.Len)
+		}
+	case *AllocExpr:
+		// 申请内存【4096】这类系统层内置同样不是编译期可求值的
+		if n, ok := 扫例段IO(v.Size); ok {
+			return n, true
+		}
+	}
+	return "", false
 }

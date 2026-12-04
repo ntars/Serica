@@ -24,6 +24,7 @@ type 降级 struct {
 	通用结果 map[string]string
 	通用参数 map[string][]string
 	通用类型 map[string][]string // 通用的类型参数名
+	纯函数    map[string]纯函数 // 体只有一条 `返回` 的函数，例段折叠用
 	记录字段 map[string]map[string]string
 	联合成员 map[string]map[string]string
 	联合序  map[string][]string // 联合名 → 成员声明顺序（tag 编号依据，§1.8.2.2）
@@ -33,6 +34,11 @@ type 降级 struct {
 	输出名  map[string]bool   // `输出：` 段的名字：例段里对它们的赋值是期望值（§1.6.6）
 	输入序  []string
 	全局变  map[string]bool
+	// 并行全局：`并行：` 段内就地标注 `名〈类型〉记为…` 的名字。
+	// 这些名字必须提升成模块级全局——每个任务会被拆成独立函数
+	// （C 的 par_t1_1、LLVM 的 @par_xxx），函数内声明的局部名外面读不到
+	// （C 报 use of undeclared identifier，LLVM 输出未初始化垃圾值）（R-SER-346）。
+	并行全局 []并行全局项
 }
 
 // Lower 是入口：Article → module 节点。
@@ -110,6 +116,9 @@ func Lower(art *parse.Article) *sir.Node {
 		}
 	}
 	补数组长度(art, 设定型)
+	// `并行：` 段内就地标注的名字也要提升成全局（理由见 并行全局 字段注释）
+	收集并行全局(art.Sections, &d.并行全局)
+	d.纯函数 = 收集纯函数(art)
 	for _, sec := range art.Sections {
 		if ss, ok := sec.(*parse.SetSection); ok {
 			for _, e := range ss.Entries {
@@ -124,11 +133,24 @@ func Lower(art *parse.Article) *sir.Node {
 			}
 		}
 	}
+	// 必须在任何 `d.规则`/`d.函数` 之前登记：语句降级靠 d.全局变 区分
+	// 「写全局」和「建局部」，晚一步就降成 let，任务函数写的是自己的副本。
+	for _, 项 := range d.并行全局 {
+		d.全局变[项.名] = true
+		if _, ok := d.变量[项.名]; !ok {
+			d.变量[项.名] = 项.型
+		}
+	}
 	模块 := []*sir.Node{
 		sir.A("module"), sir.A("serica-v1"),
 		sir.L(sir.A("version"), sir.A("0.1.0")),
 		sir.L(sir.A("profile"), sir.A("std")),
 		sir.L(sir.A("name"), sir.A(d.名(art.Name))),
+	}
+	// 并行段就地标注的名字：模块级声明放最前，四个后端的任务函数都能看见。
+	// 段序上它们不必落在 `并行：` 附近——global 是模块级声明，位置不影响语义。
+	for _, 项 := range d.并行全局 {
+		模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(项.名)), d.类型名(项.型)))
 	}
 
 	// 第一遍：登记类型名，让字段与参数能引用
@@ -258,6 +280,49 @@ func (d *降级) 联合标记(联合名, 成员名 string) string {
 
 // 联合成员是小数载荷吗（§1.8.2.2）。带标签类型的载荷槽分整数/小数两格，
 // 单格 i64 装小数会截断（Go 编译期就报类型错），所以按成员声明类型选槽。
+// 剥类型实参 从 `可选〈文本〉` / `成败〈整数、文本〉` 取出第一个类型实参。
+func 剥类型实参(t string) (string, bool) {
+	// SIR 形态 `(opt Text)` / `(result Int64)`：降级层拿到的多半已经是这个形态
+	if strings.HasPrefix(t, "(opt ") || strings.HasPrefix(t, "(result ") {
+		内 := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(t, "(opt "), "(result "), ")")
+		if j := strings.Index(内, " "); j >= 0 {
+			内 = 内[:j]
+		}
+		return strings.TrimSpace(内), 内 != ""
+	}
+	// 整体带一层尖括号的形态（`〈可选〈文本〉〉`）：先剥外壳再取实参
+	if strings.HasPrefix(t, "〈") && strings.HasSuffix(t, "〉") {
+		t = strings.TrimSuffix(strings.TrimPrefix(t, "〈"), "〉")
+	}
+	i := strings.Index(t, "〈")
+	if i < 0 || !strings.HasSuffix(t, "〉") {
+		return "", false
+	}
+	内 := strings.TrimSuffix(t[i+len("〈"):], "〉")
+	if j := strings.Index(内, "、"); j >= 0 {
+		内 = 内[:j]
+	}
+	return strings.TrimSpace(内), 内 != ""
+}
+
+// 联合成员是文本 载荷是文本吗（§1.8.2 L1225 的「成败〈整数、文本〉」）。
+// 带标签类型的载荷槽分整数/小数/文本三格；文本槽是 R-SER-337 补的。
+func (d *降级) 联合成员是文本(联合名, 成员名 string) bool {
+	成员, ok := d.联合成员[联合名]
+	if !ok {
+		成员, ok = d.联合成员[d.名(联合名)]
+	}
+	if !ok {
+		return false
+	}
+	for 名, 型 := range 成员 {
+		if 名 == 成员名 || d.名(名) == 成员名 {
+			return 基名(型) == "文本"
+		}
+	}
+	return false
+}
+
 func (d *降级) 联合成员是小数(联合名, 成员名 string) bool {
 	成员, ok := d.联合成员[联合名]
 	if !ok {
@@ -468,12 +533,25 @@ func (d *降级) 通用(v *parse.GenericSection) *sir.Node {
 		}
 		tp = append(tp, sir.L(项...))
 	}
+	// 形参必须先落进 已定义，否则 `左记为右` 会被当成首次声明降成 let，
+	// Go 后端报 `u5de6 redeclared in this block`（形参已占用该名字）。
+	// `函数` 一直是这么做的，`通用` 漏了（R-SER-343）。
+	已定义 := 作用域{}
+	for k := range d.全局变 {
+		已定义[k] = true
+	}
+	for _, p := range v.Params {
+		已定义[p.Name] = true
+		if p.TypeRef != "" {
+			d.变量[p.Name] = p.TypeRef
+		}
+	}
 	return sir.L(
 		sir.A("generic"), sir.A(d.名(v.Name)),
 		sir.L(tp...),
 		d.参数(v.Params),
 		sir.L(sir.A("result"), d.类型名(v.ResultType)),
-		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组(v.Body)...)...),
+		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...),
 	)
 }
 
@@ -523,6 +601,13 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 		d.变量[p.Name] = p.TypeRef
 	}
 	已定义 := 作用域{}
+	// 篇级全局也算「已定义」：否则规则段里首次写全局名会降成 let，
+	// 建出一个遮住全局的局部变量（C 的 `long long jia = 0;` 就是这样盖掉
+	// 刚提升的模块级 `long long jia;`，并行任务写全局、主函数读局部，输出 0）。
+	// `函数` 一直是这么做的，`规则` 漏了（R-SER-346）。
+	for k := range d.全局变 {
+		已定义[k] = true
+	}
 	for _, p := range 参数 {
 		已定义[p.Name] = true
 	}
@@ -593,6 +678,72 @@ func (d *降级) 规则(v *parse.RuleSection, art *parse.Article) *sir.Node {
 		sir.L(sir.A("result"), d.类型名(结果)),
 		sir.L(体...),
 	)
+}
+
+// 并行全局项 是 `并行：` 段内就地标注的一个名字及其声明类型。
+type 并行全局项 struct {
+	名 string
+	型 string
+}
+
+// 收集并行全局 递归找所有 `并行：` 段里带类型标注的赋值目标。
+func 收集并行全局(sections []parse.Section, 出 *[]并行全局项) {
+	已见 := map[string]bool{}
+	var 扫体 func([]parse.Statement)
+	扫体 = func(体 []parse.Statement) {
+		for _, st := range 体 {
+			ss, ok := st.(*parse.SectionStmt)
+			if !ok {
+				continue
+			}
+			switch v := ss.Section.(type) {
+			case *parse.ParallelSection:
+				for _, x := range v.Body {
+					a, ok := x.(*parse.AssignStmt)
+					if !ok || a.Type == "" || a.Field != "" || a.Index != nil {
+						continue
+					}
+					if 已见[a.Target] {
+						continue
+					}
+					已见[a.Target] = true
+					*出 = append(*出, 并行全局项{名: a.Target, 型: a.Type})
+				}
+				for _, x := range v.Body {
+					if a, ok := x.(*parse.AssignStmt); ok {
+						扫体([]parse.Statement{a})
+					}
+				}
+			case *parse.LoopSection:
+				扫体(v.Body)
+			case *parse.MatchSection:
+				for _, c := range v.Cases {
+					扫体(c.Body)
+				}
+				if v.Fallback != nil {
+					扫体(v.Fallback.Body)
+				}
+			case *parse.TrySection:
+				扫体(v.Body)
+				if v.Catch != nil {
+					扫体(v.Catch.Body)
+				}
+				if v.Finally != nil {
+					扫体(v.Finally.Body)
+				}
+			}
+		}
+	}
+	for _, sec := range sections {
+		switch v := sec.(type) {
+		case *parse.RuleSection:
+			扫体(v.Body)
+		case *parse.FunctionSection:
+			扫体(v.Body)
+		case *parse.GenericSection:
+			扫体(v.Body)
+		}
+	}
 }
 
 // 全局 把设定段的每个名字升成模块级全局变量（手册 §1.2：设定是篇级可变状态）。
@@ -681,6 +832,15 @@ func (d *降级) 语句(st parse.Statement, 已定义 作用域) []*sir.Node {
 	switch v := st.(type) {
 	case *parse.AssignStmt:
 		名 := d.名(v.Target)
+		// `X 记为零值。` 要按 X 的声明类型给零值（§1.10.2「整数类 0、小数 0、真假 假、
+		// 文本 空、指针 空指针」）。降级层只有这里有目标类型，故在此展开，
+		// 不能让 `零值` 单靠表达式降级——那里拿不到类型，输出 `0` 会让小数的
+		// LLVM 类型（double）与字面（i64）不符（R-SER-331）。
+		if nl, ok := v.Value.(*parse.NullLit); ok && nl.TypeName == "零值" && v.Field == "" && v.Index == nil {
+			if t := d.变量[v.Target]; t != "" && 已定义[v.Target] {
+				return []*sir.Node{sir.L(sir.A("set"), sir.A(名), d.零值节点(t))}
+			}
+		}
 		if v.Field != "" {
 			// 字段写（§1.8.2）：`册子的位置记为 3。`
 			if v.Index != nil {
@@ -867,8 +1027,27 @@ func (d *降级) 内嵌段(s parse.Section, 已定义 作用域) []*sir.Node {
 		}
 		return []*sir.Node{sir.L(项...)}
 	case *parse.ParallelSection:
-		return []*sir.Node{sir.L(sir.A("parallel"),
-			sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...))}
+		// §1.6.5：`并行：` 段内每条必须是赋值句，左侧名要么已在 `设定：` 声明，
+		// 要么就地标注 `名〈类型〉记为…`。就地标注的名字必须声明在**段外**——
+		// 段内每条会被包装进各自的任务闭包，写在里面的 let 外面读不到
+		// （Go 报 `undefined: yi`，LLVM 读到未初始化槽位输出垃圾值）（R-SER-346）。
+		段前 := []*sir.Node{}
+		for _, st := range v.Body {
+			a, ok := st.(*parse.AssignStmt)
+			if !ok || a.Field != "" || a.Index != nil || 已定义[a.Target] {
+				continue
+			}
+			类型 := a.Type
+			if 类型 == "" {
+				类型 = d.推断类型(a.Value)
+			}
+			已定义[a.Target] = true
+			d.变量[a.Target] = 类型
+			段前 = append(段前, sir.L(sir.A("let"), sir.A(d.名(a.Target)),
+				d.类型名(类型), d.零值节点(类型)))
+		}
+		return append(段前, sir.L(sir.A("parallel"),
+			sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...)))
 	case *parse.SystemSection:
 		return []*sir.Node{sir.L(sir.A("asm"),
 			sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...))}
@@ -904,8 +1083,26 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 		}
 		return sir.A("false")
 	case *parse.NullLit:
+		// 值词（§1.3.3）各有不同零值，不能一律降级成 unit：
+		//   `空`     → void / null（unit，后端只在返回位置识别）
+		//   `空文本` → 文本零值，即空字面量
+		//   `空指针` → 指针零值，即 0（§1.3.3「空指针专用于指针〈T〉的零值」）
+		//   `零值`   → 按上下文类型取零值（§1.10.2「整数类 0、小数 0、真假 假…」），
+		//              降级层拿不到类型时退回 0（整数类最常见），记录/小数由类型层拦（R-SER-331）。
+		// 一律 unit 会让 go/c/rust 输出未定义的 `unit` 标识符而编译失败。
+		switch v.TypeName {
+		case "空文本":
+			return sir.S("")
+		case "空指针", "零值":
+			return sir.A("0")
+		}
 		return sir.A("unit")
 	case *parse.IdentRef:
+		// 零参函数（`函数：换行符，结果为文本。`）引用即调用：Serica 没有一等函数
+		// （§1.19 #13 不提供闭包），所以「裸写函数名」只有「调用」一种可能（R-SER-293）。
+		if 参, ok := d.函数参数[v.Name]; ok && len(参) == 0 {
+			return sir.L(sir.A("call"), sir.A(d.名(v.Name)))
+		}
 		return sir.A(d.名(v.Name))
 	case *parse.ParenExpr:
 		return d.表达式(v.Inner)
@@ -932,11 +1129,34 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 			if id, ok := v.Target.(*parse.IdentRef); ok {
 				变量名 = id.Name
 			}
-			小 := 联合 != "" && d.联合成员是小数(联合, v.Field)
+			// 载荷槽按成员类型选：小数走 f、文本走 s，其余走 val（§1.8.2 L1225）。
+			// 以前只判小数，文本载荷会走 rt_opt_val 拿到 int64 的 val（0），
+			// 或直接类型不符编译失败（R-SER-337）。
 			免检查 := "rt_opt_val"
 			检查 := "rt_opt_checked_val"
-			if 小 {
+			// 载荷类型：联合查成员表，可选/成败直接看类型实参 `可选〈文本〉`（R-SER-337）。
+			载 := ""
+			if 联合 != "" {
+				if d.联合成员是小数(联合, v.Field) {
+					载 = "小数"
+				} else if d.联合成员是文本(联合, v.Field) {
+					载 = "文本"
+				}
+			}
+			// 联合名可能非空但成员表里查不到（可选/成败 也会被当成「联合名」），
+			// 所以这里不能写成 else if，否则 `可选〈文本〉` 永远取不到载荷类型（R-SER-337）。
+			if 载 == "" {
+				if 内, ok := 剥类型实参(类型引用); ok {
+					载 = 基名(内)
+				}
+			}
+			// 类型串可能是中文声明形态（`可选〈文本〉`）也可能是 SIR 形态（`(opt Text)`），
+			// 两种都要认，否则 `可选〈文本〉` 取值仍走整数槽（R-SER-337）。
+			switch {
+			case strings.Contains(载, "小数") || strings.Contains(载, "Float"):
 				免检查, 检查 = "rt_opt_val_f", "rt_opt_checked_val_f"
+			case strings.Contains(载, "文本") || strings.Contains(载, "Text"):
+				免检查, 检查 = "rt_opt_val_s", "rt_opt_checked_val_s"
 			}
 			if d.当前分支[变量名] == 期望 {
 				return sir.L(sir.A("call"), sir.A(免检查), 目标)
@@ -969,6 +1189,15 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 				return sir.A(fmt.Sprintf("%d", a.Value))
 			}
 		}
+		// 集合词的前缀式（§1.6.2 L1064「甲的项数」等价于「项数【甲】」）：
+		// 手册明说两者等价、降级统一成【】形式，但这里以前只有中缀
+		// CollectionExpr 一条路，前缀式落到通用 call 生成不存在的 `xiang_shu`
+		// 之类的函数名，四后端全编译失败（R-SER-335）。
+		if 码, ok := 算符表[基]; ok && strings.HasPrefix(码, "len-") {
+			if len(v.Args) == 1 {
+				return sir.L(sir.A("collection"), sir.A(码), d.表达式(v.Args[0]))
+			}
+		}
 		if 基 == "列表" || 基 == "数组" {
 			项 := []*sir.Node{sir.A("list-literal")}
 			for _, a := range v.Args {
@@ -990,8 +1219,18 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 					if la.Label == "有值" || la.Label == "成功" {
 						tag = "1"
 					}
+					// 载荷槽按值的类型选：文本走 s 槽、小数走 f 槽，其余走 val（§1.8.2 L1225）。
+					// 手册的「成败〈整数、文本〉」错误信息是文本，写死 rt_opt_make 会
+					// 生成 `rt_opt_make(0, "除数为0")`，Go/C/Rust/LLVM 四后端全编译失败（R-SER-337）。
+					造 := "rt_opt_make"
+					switch d.推断类型(la.Value) {
+					case "小数":
+						造 = "rt_opt_make_f"
+					case "文本":
+						造 = "rt_opt_make_s"
+					}
 					项 := []*sir.Node{
-						sir.A("call"), sir.A("rt_opt_make"), sir.A(tag), d.表达式(la.Value),
+						sir.A("call"), sir.A(造), sir.A(tag), d.表达式(la.Value),
 					}
 					return sir.L(项...)
 				}
@@ -1007,6 +1246,12 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 				}
 			}
 		}
+		// 弱引用【甲】（§1.10.3「弱引用赋值 → 不 retain」）：值表示上就是内部那个引用本身，
+		// 不增计数、不包装。以前没有这条分支，落到通用 call 生成 `(call ruo_yin_yong 甲)`，
+		// 四后端都当成不存在的函数 `ruo_yin_yong`，编译失败（R-SER-333）。
+		if 基 == "弱引用" && len(v.Args) == 1 {
+			return d.表达式(v.Args[0])
+		}
 		// 联合构造（§1.8.2.2）：数值【大值：5】 → rt_opt_make(tag, 5)。
 		// 以前走通用 call 生成 `(call shu_zhi (labeled da_zhi 5))`，判别/取值都失效（R-SER-198）
 		if d.是联合(基) {
@@ -1016,6 +1261,8 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 					造 := "rt_opt_make"
 					if d.联合成员是小数(基, la.Label) {
 						造 = "rt_opt_make_f" // 小数载荷走浮点槽，避免 i64 截断
+					} else if d.联合成员是文本(基, la.Label) {
+						造 = "rt_opt_make_s" // 文本载荷走字符串槽（§1.8.2 L1225）
 					}
 					return sir.L(sir.A("call"), sir.A(造), sir.A(标记), d.表达式(la.Value))
 				}
@@ -1024,6 +1271,8 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 					造 := "rt_opt_make"
 					if d.联合成员是小数(基, id.Name) {
 						造 = "rt_opt_make_f"
+					} else if d.联合成员是文本(基, id.Name) {
+						造 = "rt_opt_make_s"
 					}
 					return sir.L(sir.A("call"), sir.A(造), sir.A(标记), sir.A("0"))
 				}
@@ -1104,11 +1353,33 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 }
 
 // 推断类型 在没写类型标注时给出 `.sir` 里需要的类型名（查得到变量就用它的声明类型）。
+// 零值节点 按类型串给出零值对应的 SIR 字面（§1.10.2）。
+// 记录/数组/集合交给后端按类型渲染（此处返回 0，类型层与后端对它们的零值已有处理）。
+func (d *降级) 零值节点(t string) *sir.Node {
+	基 := 基名(t)
+	switch {
+	case strings.Contains(基, "小数") || strings.Contains(基, "Float"):
+		return sir.A("0.0")
+	case strings.Contains(基, "真假") || strings.Contains(基, "Bool"):
+		return sir.A("false")
+	case strings.Contains(基, "文本") || strings.Contains(基, "Text"):
+		return sir.S("")
+	}
+	return sir.A("0")
+}
+
 func (d *降级) 推断类型(x parse.Expr) string {
 	switch v := x.(type) {
 	case *parse.IdentRef:
 		if t, ok := d.变量[v.Name]; ok && t != "" {
 			return t
+		}
+		// 零参函数引用即调用（R-SER-293），类型取函数结果（R-SER-297）。
+		// 放在 变量 之后：局部变量遮蔽函数名仍然生效。
+		if 参, ok := d.函数参数[v.Name]; ok && len(参) == 0 {
+			if t, ok := d.函数结果[v.Name]; ok && t != "" {
+				return t
+			}
 		}
 	case *parse.CallExpr:
 		if t := d.调用结果(v); t != "" {
@@ -1271,9 +1542,15 @@ func (d *降级) 例体(body []parse.Statement) []*sir.Node {
 			continue
 		}
 		名 := d.名(as.Target)
+		// §1.6.6「例段中的项必须是编译期可求值的」：先把纯函数调用折成字面量，
+		// 否则 C/Rust 的例段值解释器认不出调用，只能整条跳过（R-SER-350）。
+		值 := as.Value
+		if 折, ok := 折叠(as.Value, d.纯函数, 0); ok {
+			值 = 折
+		}
 		if d.输出名[as.Target] {
 			// 期望值：emit 层在规则段跑完后拿它比对
-			出 = append(出, sir.L(sir.A("expect"), sir.A(名), d.表达式(as.Value)))
+			出 = append(出, sir.L(sir.A("expect"), sir.A(名), d.表达式(值)))
 			continue
 		}
 		类 := d.输入表[as.Target]
@@ -1286,9 +1563,97 @@ func (d *降级) 例体(body []parse.Statement) []*sir.Node {
 		if 类 == "" {
 			continue
 		}
-		出 = append(出, sir.L(sir.A("let"), sir.A(名), d.类型名(类), d.表达式(as.Value)))
+		出 = append(出, sir.L(sir.A("let"), sir.A(名), d.类型名(类), d.表达式(值)))
 	}
 	return 出
+}
+
+// 类型记号 把 Serica 类型串切成记号。`〈`、`〉`、顿号、ASCII 括号与空格都是边界。
+func 类型记号(s string) []string {
+	部 := []string{}
+	起 := -1
+	r := []rune(s)
+	是边 := func(c rune) bool {
+		return c == '(' || c == ')' || c == ' ' || c == '\t' || c == '〈' || c == '〉' || c == '、'
+	}
+	for i := 0; i < len(r); i++ {
+		if 是边(r[i]) {
+			if 起 >= 0 {
+				部 = append(部, string(r[起:i]))
+				起 = -1
+			}
+			continue
+		}
+		if 起 < 0 {
+			起 = i
+		}
+	}
+	if 起 >= 0 {
+		部 = append(部, string(r[起:]))
+	}
+	return 部
+}
+
+// 替换记号 按记号边界把类型串里的名字换成映射值（不碰子串）。
+func 替换记号(s string, 映射 map[string]string) string {
+	if len(映射) == 0 {
+		return s
+	}
+	var b strings.Builder
+	r := []rune(s)
+	起 := -1
+	是边 := func(c rune) bool {
+		return c == '(' || c == ')' || c == ' ' || c == '\t' || c == '〈' || c == '〉' || c == '、'
+	}
+	冲 := func(x string) string {
+		if v, ok := 映射[x]; ok {
+			return v
+		}
+		return x
+	}
+	for i := 0; i < len(r); i++ {
+		if 是边(r[i]) {
+			if 起 >= 0 {
+				b.WriteString(冲(string(r[起:i])))
+				起 = -1
+			}
+			b.WriteRune(r[i])
+			continue
+		}
+		if 起 < 0 {
+			起 = i
+		}
+	}
+	if 起 >= 0 {
+		b.WriteString(冲(string(r[起:])))
+	}
+	return b.String()
+}
+
+// 配类型 按结构把形参类型串与实参类型串对齐，收集类型参数绑定。
+func 配类型(形, 实 string, 环境 map[string]string) {
+	形 = strings.TrimSpace(形)
+	实 = strings.TrimSpace(实)
+	if 形 == "" || 实 == "" {
+		return
+	}
+	形记 := 类型记号(形)
+	实记 := 类型记号(实)
+	if len(形记) == 1 {
+		// 形参是裸名：只有实参也是裸名时才当作类型参数绑定
+		if len(实记) == 1 {
+			if _, ok := 环境[形记[0]]; !ok {
+				环境[形记[0]] = 实记[0]
+			}
+		}
+		return
+	}
+	if len(形记) != len(实记) || 形记[0] != 实记[0] {
+		return
+	}
+	for i := 1; i < len(形记); i++ {
+		配类型(形记[i], 实记[i], 环境)
+	}
 }
 
 // 调用结果 按签名表给出调用表达式的结果类型（空串表示查不到）。
@@ -1301,29 +1666,26 @@ func (d *降级) 调用结果(v *parse.CallExpr) string {
 		return r
 	}
 	if r, ok := d.通用结果[基]; ok {
-		// 类型参数按实参位置替换（简单单态化：取第一个能对上的实参类型）
+		// 类型参数按位置逐层配对：形参类型里类型参数常嵌在容器内
+		// （`列表〈甲型〉`），只比顶层名字永远配不上（R-SER-270）。
 		映射 := map[string]string{}
 		声明 := d.通用参数[基]
-		for i, tp := range d.通用类型[基] {
-			for k := i; k < len(声明) && k < len(v.Args); k++ {
-				if 基名(声明[k]) == tp {
-					映射[tp] = d.推断类型(解标签(v.Args[k]))
+		for k := 0; k < len(声明) && k < len(v.Args); k++ {
+			配类型(声明[k], d.推断类型(解标签(v.Args[k])), 映射)
+		}
+		// 配不上的类型参数退回「同位置实参类型」，保持旧行为
+		for _, tp := range d.通用类型[基] {
+			if _, ok := 映射[tp]; ok {
+				continue
+			}
+			for k := 0; k < len(v.Args); k++ {
+				if t := d.推断类型(解标签(v.Args[k])); t != "" {
+					映射[tp] = t
 					break
 				}
 			}
-			if _, ok := 映射[tp]; !ok {
-				for k := 0; k < len(v.Args); k++ {
-					if t := d.推断类型(解标签(v.Args[k])); t != "" {
-						映射[tp] = t
-						break
-					}
-				}
-			}
 		}
-		if t, ok := 映射[基名(r)]; ok {
-			return t
-		}
-		return r
+		return 替换记号(r, 映射)
 	}
 	// §1.4.1 内置操作的返回类型统一由 check 的签名表给，避免三处各写一套
 	if t := check.BuiltinResultType(基); t != "" {
@@ -1391,6 +1753,9 @@ func 推断字面类型(x parse.Expr, 变量 map[string]string) string {
 			return "小数"
 		}
 		return "整数"
+	case *parse.CastExpr:
+		// `转换〈小数〉【甲】` 的结果是小数，不是默认整数（R-SER-316）。
+		return 基名(v.TypeName)
 	case *parse.TextLit:
 		return "文本"
 	case *parse.CharLit:
@@ -1436,4 +1801,269 @@ func 算符名(中文 string) string {
 		return v
 	}
 	return 中文
+}
+
+// ── 例段的编译期求值（§1.6.6「例段中的项必须是编译期可求值的」）──────────
+//
+// 手册把「纯函数调用」列进可求值集合，但各后端的例段渲染器只认字面量与
+// 记录构造：C/Rust 直接跳过整条断言，LLVM/Go 靠自己的代码生成侥幸跑通。
+// 与其让四个后端各写一份表达式解释器，不如在这里折叠成字面量——
+// 这也是手册说的「编译期可求值」的字面意思（R-SER-350）。
+//
+// 只折叠能静态确定的形状：字面量、二元算术/比较、以及**函数体只有一条
+// `返回 <expr>`** 的纯函数。其余原样保留，交给后端报「本目标暂不支持」。
+
+// 纯函数 是函数体的静态摘要：一串「名 ← 表达式」局部赋值 + 一条返回。
+// 只收形如 `x〈T〉记为 <expr>。… 返回 <expr>。` 的体——这就是纯函数在
+// Serica 里能被静态判定的形态（R-SER-350）。
+type 纯函数 struct {
+	参数 []string
+	局部 []步骤
+	返回 parse.Expr
+}
+
+type 步骤 struct {
+	名 string
+	值 parse.Expr
+}
+
+// 收集纯函数 扫出所有「局部赋值 + 单条返回」形态的函数。
+func 收集纯函数(art *parse.Article) map[string]纯函数 {
+	出 := map[string]纯函数{}
+	for _, sec := range art.Sections {
+		f, ok := sec.(*parse.FunctionSection)
+		if !ok || len(f.Body) == 0 {
+			continue
+		}
+		r, ok := f.Body[len(f.Body)-1].(*parse.ReturnStmt)
+		if !ok || r.Value == nil {
+			continue // 没有尾返回：控制流不唯一，不算纯函数
+		}
+		名 := make([]string, 0, len(f.Params))
+		for _, p := range f.Params {
+			名 = append(名, p.Name)
+		}
+		var 局部 []步骤
+		合格 := true
+		for _, st := range f.Body[:len(f.Body)-1] {
+			// 只收 `x 记为 <expr>`（Index 为空表示不是下标赋值）。其余语句
+			// （输出、条件、循环、调用语句）一律判定为"不算纯函数"。
+			a, ok := st.(*parse.AssignStmt)
+			if !ok || a.Index != nil || a.Value == nil {
+				合格 = false
+				break
+			}
+			局部 = append(局部, 步骤{名: a.Target, 值: a.Value})
+		}
+		if !合格 {
+			continue
+		}
+		出[f.Name] = 纯函数{参数: 名, 局部: 局部, 返回: r.Value}
+	}
+	return 出
+}
+
+// 折叠 尽力把表达式压成字面量；失败返回 (nil,false) 表示保持原样。
+func 折叠(e parse.Expr, 表 map[string]纯函数, 深度 int) (parse.Expr, bool) {
+	if e == nil || 深度 > 8 { // 防递归
+		return nil, false
+	}
+	switch v := e.(type) {
+	case *parse.NumberLit, *parse.TextLit, *parse.CharLit, *parse.BoolLit:
+		return e, true
+	case *parse.ParenExpr:
+		return 折叠(v.Inner, 表, 深度+1)
+	case *parse.BinaryExpr:
+		左, ok1 := 折叠(v.Left, 表, 深度+1)
+		右, ok2 := 折叠(v.Right, 表, 深度+1)
+		if !ok1 || !ok2 {
+			return nil, false
+		}
+		return 常量二元(v.Op, 左, 右)
+	case *parse.CallExpr:
+		f, ok := 表[v.Name]
+		if !ok || len(f.参数) != len(v.Args) {
+			return nil, false
+		}
+		实 := make([]parse.Expr, len(v.Args))
+		for i, a := range v.Args {
+			值, ok := 折叠(a, 表, 深度+1)
+			if !ok {
+				return nil, false
+			}
+			实[i] = 值
+		}
+		// 局部赋值按顺序求值，结果并进代入表
+		名表 := f.参数
+		值表 := 实
+		for _, st := range f.局部 {
+			体 := 代入(st.值, 名表, 值表)
+			值, ok := 折叠(体, 表, 深度+1)
+			if !ok {
+				return nil, false
+			}
+			名表 = append(append([]string{}, 名表...), st.名)
+			值表 = append(append([]parse.Expr{}, 值表...), 值)
+		}
+		return 折叠(代入(f.返回, 名表, 值表), 表, 深度+1)
+	}
+	return nil, false
+}
+
+// 代入 把标识符按参数表替换成实参表达式。
+func 代入(e parse.Expr, 参数 []string, 实 []parse.Expr) parse.Expr {
+	switch v := e.(type) {
+	case *parse.IdentRef:
+		for i, p := range 参数 {
+			if p == v.Name && i < len(实) {
+				return 实[i]
+			}
+		}
+		return v
+	case *parse.BinaryExpr:
+		return &parse.BinaryExpr{Op: v.Op, Left: 代入(v.Left, 参数, 实), Right: 代入(v.Right, 参数, 实)}
+	case *parse.ParenExpr:
+		return &parse.ParenExpr{Inner: 代入(v.Inner, 参数, 实)}
+	case *parse.CallExpr:
+		新 := &parse.CallExpr{Name: v.Name}
+		for _, a := range v.Args {
+			新.Args = append(新.Args, 代入(a, 参数, 实))
+		}
+		return 新
+	}
+	return e
+}
+
+// 常量二元 对两个字面量做运算。整数溢出与除零一律不折叠——交给运行时。
+func 常量二元(op string, 左, 右 parse.Expr) (parse.Expr, bool) {
+	if 文本, ok := 左.(*parse.TextLit); ok {
+		右文, ok := 右.(*parse.TextLit)
+		if !ok {
+			return nil, false
+		}
+		真假 := func(v bool) parse.Expr { return &parse.BoolLit{Value: v} }
+		switch op {
+		case "连接", "加上":
+			return &parse.TextLit{Value: 文本.Value + 右文.Value}, true
+		case "等于":
+			return 真假(文本.Value == 右文.Value), true
+		case "不等于":
+			return 真假(文本.Value != 右文.Value), true
+		case "大于":
+			return 真假(文本.Value > 右文.Value), true
+		case "小于":
+			return 真假(文本.Value < 右文.Value), true
+		case "不小于":
+			return 真假(文本.Value >= 右文.Value), true
+		case "不大于":
+			return 真假(文本.Value <= 右文.Value), true
+		}
+	}
+	if a, ok := 左.(*parse.NumberLit); ok {
+		b, ok := 右.(*parse.NumberLit)
+		if !ok {
+			return nil, false
+		}
+		浮 := a.IsFloat || b.IsFloat
+		if 浮 {
+			x, e1 := strconv.ParseFloat(a.Value, 64)
+			y, e2 := strconv.ParseFloat(b.Value, 64)
+			if e1 != nil || e2 != nil {
+				return nil, false
+			}
+			return 浮点运算(op, x, y)
+		}
+		x, e1 := strconv.ParseInt(a.Value, 10, 64)
+		y, e2 := strconv.ParseInt(b.Value, 10, 64)
+		if e1 != nil || e2 != nil {
+			return nil, false
+		}
+		return 整数运算(op, x, y)
+	}
+	if a, ok := 左.(*parse.BoolLit); ok {
+		b, ok := 右.(*parse.BoolLit)
+		if !ok {
+			return nil, false
+		}
+		switch op {
+		case "并且":
+			return &parse.BoolLit{Value: a.Value && b.Value}, true
+		case "或者":
+			return &parse.BoolLit{Value: a.Value || b.Value}, true
+		case "等于":
+			return &parse.BoolLit{Value: a.Value == b.Value}, true
+		case "不等于":
+			return &parse.BoolLit{Value: a.Value != b.Value}, true
+		}
+	}
+	return nil, false
+}
+
+func 整数运算(op string, x, y int64) (parse.Expr, bool) {
+	字面 := func(v int64) parse.Expr { return &parse.NumberLit{Value: strconv.FormatInt(v, 10)} }
+	真假 := func(v bool) parse.Expr { return &parse.BoolLit{Value: v} }
+	switch op {
+	case "加上":
+		return 字面(x + y), true
+	case "减去":
+		return 字面(x - y), true
+	case "乘以":
+		return 字面(x * y), true
+	case "除以":
+		if y == 0 {
+			return nil, false
+		}
+		return 字面(x / y), true
+	case "取余":
+		if y == 0 {
+			return nil, false
+		}
+		return 字面(x % y), true
+	case "等于":
+		return 真假(x == y), true
+	case "不等于":
+		return 真假(x != y), true
+	case "大于":
+		return 真假(x > y), true
+	case "小于":
+		return 真假(x < y), true
+	case "不小于":
+		return 真假(x >= y), true
+	case "不大于":
+		return 真假(x <= y), true
+	}
+	return nil, false
+}
+
+func 浮点运算(op string, x, y float64) (parse.Expr, bool) {
+	字面 := func(v float64) parse.Expr {
+		return &parse.NumberLit{Value: strconv.FormatFloat(v, 'g', -1, 64), IsFloat: true}
+	}
+	真假 := func(v bool) parse.Expr { return &parse.BoolLit{Value: v} }
+	switch op {
+	case "加上":
+		return 字面(x + y), true
+	case "减去":
+		return 字面(x - y), true
+	case "乘以":
+		return 字面(x * y), true
+	case "除以":
+		if y == 0 {
+			return nil, false
+		}
+		return 字面(x / y), true
+	case "等于":
+		return 真假(x == y), true
+	case "不等于":
+		return 真假(x != y), true
+	case "大于":
+		return 真假(x > y), true
+	case "小于":
+		return 真假(x < y), true
+	case "不小于":
+		return 真假(x >= y), true
+	case "不大于":
+		return 真假(x <= y), true
+	}
+	return nil, false
 }

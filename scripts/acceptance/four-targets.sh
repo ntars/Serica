@@ -2,7 +2,8 @@
 # 四目标一致性：tests/标准库 每个用例 × {llvm-ir,go,c,rust} 构建 + 运行 + 与 .expected 逐字节比对
 # 用法：bash scripts/acceptance/four-targets.sh [用例名…]
 #       SERICA_CASES_DIR=tests/端到端 bash scripts/acceptance/four-targets.sh
-# 退出码：全对 0；任一 BUILD_FAIL / MISMATCH 1；无用例 2
+# 退出码：全对 0；任一 BUILD_FAIL / MISMATCH / EXIT_MISMATCH 1；无用例 2
+# 可选 $t.exit：该用例期望的进程退出码（缺省 0）。用于「必须报错退出」的反例。
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 
@@ -37,10 +38,16 @@ for t in "${cases[@]}"; do
 			bad=$((bad+1)); continue
 		fi
 		got=$("$out" 2>/dev/null)
-		if [ "$got" = "$exp" ]; then
+		rc=$?
+		exprc=0
+		[ -f "$dir/$t.exit" ] && exprc=$(cat "$dir/$t.exit")
+		if [ "$got" = "$exp" ] && [ "$rc" -eq "$exprc" ]; then
 			echo "$t/$target OK [$got]"
-		else
+		elif [ "$got" != "$exp" ]; then
 			echo "$t/$target MISMATCH out=[$got] exp=[$exp]"
+			bad=$((bad+1))
+		else
+			echo "$t/$target EXIT_MISMATCH rc=$rc exp=$exprc"
 			bad=$((bad+1))
 		fi
 	done

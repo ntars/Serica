@@ -1,5 +1,5 @@
 {
- "total": 196,
+ "total": 222,
  "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂 ｜ 2026-11-30：补 16 条句式正例（正例/句式/），total 随条目数更正 ｜ 2026-12-02：补 2 条泛型单态化正例（46/47，真单态化 R-SER-145），total 随条目数更正 ｜ 2026-12-03：补 E2033 反例（记录段条目须以标识符开头），total 随条目数更正 ｜ 2026-12-03（第 17 轮）：补 12 条反例（E1003/E1004/E2001/E2002/E2004/E2016/E2018/E2022/E2024/E2027/E2028/E2038），其中 E2038 是 R-SER-169 新登记的兜底码；total 随条目数更正 ｜ 2026-12-03（第 17 轮续）：E2006 落地（§1.6.5 上限 16），从预留码转为实现 ｜ 2026-12-03（第 18 轮）：E2039 加解锁配对检查落地（§1.11.4），补 3 条反例 ｜ 2026-12-03（第 22 轮）：E2040 文本取下标拦截（修 Go 后端把文本当列表的崩） ｜ 2026-12-03（第 43 轮）：补 E2038/E2039 反例各 1 条（上一轮建了文件但漏登记 cases.json，是把「条目数没变」当成了「没变化」） ｜ 2026-12-03（第 50 轮）：补 E3006 内置成员名反例",
  "层序": [
   "词法",
@@ -269,7 +269,7 @@
    "expect": "error",
    "error_contains": "括号",
    "layer": "语法",
-   "error_code": "E2011"
+   "error_code": "E2022"
   },
   {
    "id": "err-006",
@@ -486,7 +486,7 @@
    "expect": "error",
    "error_contains": "注释",
    "layer": "语法",
-   "跳过": "规格冲突：§1.4.5 未要求注释以句号收，而 §1.19 #29 要求；正例 正例/全词.serica:41,44 的注释无句号且必须通过 → 交人决（TODO）",
+   "跳过": "规格冲突：§1.4.5 未要求注释以句号收，而 §1.20 #29 要求；正例 正例/全词.serica:41,44 的注释无句号且必须通过 → 交人决（TODO）",
    "error_code": "E1006"
   },
   {
@@ -523,7 +523,7 @@
    "expect": "error",
    "error_contains": "括号",
    "layer": "语法",
-   "error_code": "E2011"
+   "error_code": "E2022"
   },
   {
    "id": "err-034",
@@ -1657,6 +1657,220 @@
    "expect": "ok",
    "layer": "类型",
    "note": "§1.3.1 `类型：` 段：`类型：标识〈目标〉。`"
+  },
+  {
+   "id": "lex-201",
+   "kind": "lex",
+   "file": "正例/特性/41_合法标识符.serica",
+   "expect": "ok",
+   "layer": "词法"
+  },
+  {
+   "id": "err-105",
+   "kind": "error",
+   "file": "反例/115_符号表外.serica",
+   "expect": "error",
+   "error_contains": "不在符号表",
+   "layer": "词法",
+   "note": "`〓` 不在 13 类符号内",
+   "error_code": "E1004"
+  },
+  {
+   "id": "err-106",
+   "kind": "error",
+   "file": "反例/116_缺类型标注.serica",
+   "expect": "error",
+   "error_contains": "缺少类型标注",
+   "layer": "语法",
+   "note": "`设定：甲。` 缺 `〈类型〉`（§1.5.6）",
+   "error_code": "E2028"
+  },
+  {
+   "id": "err-107",
+   "kind": "error",
+   "file": "反例/117_无法识别的段.serica",
+   "expect": "error",
+   "error_contains": "无法识别的段",
+   "layer": "语法",
+   "note": "`神秘：` 不是段标签（段标签 28 个封版，§1.5）",
+   "error_code": "E2002"
+  },
+  {
+   "id": "err-108",
+   "kind": "error",
+   "file": "反例/118_篇名缺失.serica",
+   "expect": "error",
+   "error_contains": "篇名缺失",
+   "layer": "语法",
+   "note": "文件必须以《篇名》开头（§1.3）",
+   "error_code": "E2004"
+  },
+  {
+   "id": "err-109",
+   "kind": "error",
+   "file": "反例/119_并行段超上限.serica",
+   "expect": "error",
+   "error_contains": "并行段条目超过",
+   "layer": "语义",
+   "note": "并行段上限 16 条，防误写建上千线程（§1.6.5）",
+   "error_code": "E2006"
+  },
+  {
+   "id": "err-110",
+   "kind": "error",
+   "file": "反例/120_匹配段内容非法.serica",
+   "expect": "error",
+   "error_contains": "匹配段内只允许",
+   "layer": "语法",
+   "note": "匹配段只收「情形」「其他」子段（§1.6.4）",
+   "error_code": "E2008"
+  },
+  {
+   "id": "err-111",
+   "kind": "error",
+   "file": "反例/121_无法解析表达式.serica",
+   "expect": "error",
+   "error_contains": "无法解析表达式",
+   "layer": "语法",
+   "note": "`甲记为乘以。`：`乘以` 是二元词，不能当项（§1.7）",
+   "error_code": "E2022"
+  },
+  {
+   "id": "err-112",
+   "kind": "error",
+   "file": "反例/122_类型引用缺失.serica",
+   "expect": "error",
+   "error_contains": "类型引用缺失",
+   "layer": "语法",
+   "note": "`数组` 必须带元素类型，裸 `数组` 无法确定布局（§1.8）",
+   "error_code": "E2018"
+  },
+  {
+   "id": "err-113",
+   "kind": "error",
+   "file": "反例/123_整数小数混算.serica",
+   "expect": "error",
+   "error_contains": "整数与小数不得隐式混算",
+   "layer": "类型",
+   "note": "§1.8.6/§1.8.7 第 3 条：混合运算报错，须显式转换（R-SER-226）",
+   "error_code": "E4021"
+  },
+  {
+   "id": "err-114",
+   "kind": "error",
+   "file": "反例/124_字符标量值越界.serica",
+   "expect": "error",
+   "error_contains": "字符标量值越界",
+   "layer": "语法",
+   "note": "字符是 u32 的 Unicode 标量值，上限 U+10FFFF，代理区 0xD800–0xDFFF 也不合法（§1.8）",
+   "error_code": "E4009"
+  },
+  {
+   "id": "err-115",
+   "kind": "error",
+   "file": "反例/125_载荷类型不符.serica",
+   "expect": "error",
+   "error_contains": "成员载荷类型不符",
+   "layer": "类型",
+   "note": "§1.8.2 编译器检查第 3 条：载荷类型须与成员声明一致（R-SER-229）",
+   "error_code": "E4014"
+  },
+  {
+   "id": "err-202",
+   "kind": "error",
+   "file": "反例/126_标识符含数字.serica",
+   "expect": "error",
+   "error_contains": "E1013",
+   "layer": "名字",
+   "note": "标识符含 ASCII 数字",
+   "error_code": "E1013"
+  },
+  {
+   "id": "err-203",
+   "kind": "error",
+   "file": "反例/127_内置名重定义.serica",
+   "expect": "error",
+   "error_contains": "E3001",
+   "layer": "名字",
+   "note": "内置名不可重定义",
+   "error_code": "E3001"
+  },
+  {
+   "id": "err-204",
+   "kind": "error",
+   "file": "../篇级/128_跨篇未导出.serica",
+   "expect": "error",
+   "error_contains": "E3005",
+   "layer": "链接",
+   "note": "跨篇未导出（篇级诊断）",
+   "error_code": "E3005"
+  },
+  {
+   "id": "err-205",
+   "kind": "error",
+   "file": "../篇级/129_跨篇未导入.serica",
+   "expect": "error",
+   "error_contains": "E3004",
+   "layer": "链接",
+   "note": "跨篇未导入（篇级诊断）",
+   "error_code": "E3004"
+  },
+  {
+   "id": "err-206",
+   "kind": "error",
+   "file": "反例/74_定长数组无长度.serica",
+   "expect": "error",
+   "error_contains": "E4010",
+   "layer": "类型",
+   "note": "定长数组必须有长度",
+   "error_code": "E4010"
+  },
+  {
+   "id": "err-207",
+   "kind": "error",
+   "file": "反例/75_定长数组运行期长度.serica",
+   "expect": "error",
+   "error_contains": "E4011",
+   "layer": "类型",
+   "note": "定长数组长度必须编译期常量",
+   "error_code": "E4011"
+  },
+  {
+   "id": "err-208",
+   "kind": "error",
+   "file": "反例/130_例段非赋值句.serica",
+   "expect": "error",
+   "error_contains": "E2014",
+   "layer": "语法",
+   "note": "例段只允许赋值句",
+   "error_code": "E2014"
+  },
+  {
+   "id": "err-209",
+   "kind": "error",
+   "file": "反例/113_标识符含ASCII数字.serica",
+   "expect": "error",
+   "error_contains": "标识符不得包含 ASCII 字母",
+   "layer": "词法",
+   "note": "§1.4.1 标识符只由汉字与下划线组成；ASCII 字母亦不许（此前只登记了数字那一半）",
+   "error_code": "E1009"
+  },
+  {
+   "id": "err-210",
+   "kind": "error",
+   "file": "反例/114_半角字符.serica",
+   "expect": "error",
+   "error_contains": "半角字符",
+   "layer": "词法",
+   "note": "§1.2.1 全角符号：算式必须写全角 `＋`",
+   "error_code": "E1003"
+  },
+  {
+   "id": "ok-095",
+   "kind": "ok",
+   "file": "正例/注释在句号前.serica",
+   "expect": "ok",
+   "note": "§1.4.5 注释可出现在任何两个 token 之间，含句号前（R-SER-353）"
   }
- ]
+]
 }

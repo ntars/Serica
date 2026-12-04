@@ -127,28 +127,43 @@ func 替换类型(s string, 环境 map[string]string) string {
 	if len(环境) == 0 {
 		return s
 	}
+	// 按「类型串记号」切分：ASCII 括号/空格，以及 Serica 自己的
+	// 〈 〉 、（全角顿号）都是分隔符。类型参数常嵌在容器里
+	// （`列表〈甲型〉`、`字典〈文本、甲型〉`），只按 ASCII 括号切会让整串
+	// 变成一个 token，查环境必然落空（R-SER-266）。
 	var b strings.Builder
+	for _, r := range s {
+		if r == '(' || r == ')' || r == ' ' || r == '〈' || r == '〉' || r == '、' {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	// 上面只是复制；真正替换靠下面按 token 扫
+	out := b.String()
+	var res strings.Builder
+	r := []rune(out)
 	i := 0
-	for i < len(s) {
-		c := s[i]
-		if c == '(' || c == ')' || c == ' ' {
-			b.WriteByte(c)
+	for i < len(r) {
+		c := r[i]
+		if c == '(' || c == ')' || c == ' ' || c == '〈' || c == '〉' || c == '、' {
+			res.WriteRune(c)
 			i++
 			continue
 		}
 		j := i
-		for j < len(s) && s[j] != '(' && s[j] != ')' && s[j] != ' ' {
+		for j < len(r) && r[j] != '(' && r[j] != ')' && r[j] != ' ' && r[j] != '〈' && r[j] != '〉' && r[j] != '、' {
 			j++
 		}
-		托 := s[i:j]
+		托 := string(r[i:j])
 		if v, ok := 环境[托]; ok {
-			b.WriteString(v)
+			res.WriteString(v)
 		} else {
-			b.WriteString(托)
+			res.WriteString(托)
 		}
 		i = j
 	}
-	return b.String()
+	return res.String()
 }
 
 // 类型文 是带单态化环境的 类型串。
@@ -177,11 +192,16 @@ func (p *程序) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	}
 	p.签名[名] = fp.结果
 	c := &三地址{程: p, 函: fp, 环境: 环境, 变量: map[string]string{}, 常数: p.常数}
-	for _, 参 := range fp.参数 {
-		c.变量[参.名] = 参.类型
-	}
+	// 先登记篇级全局，再登记形参：形参在函数作用域内，必须压过同名篇级名。
+	// 反过来的话，`函数：算，参数为乙〈整数〉` 遇到篇里的 `设定：乙〈文本〉`
+	// 会被全局覆盖成 Text，函数体里 `乙加上1` 就生成 `var t string = yi + 1`——
+	// 五层全绿、四个后端全炸（R-SER-341）。
+	// 单篇里这种同名由 E3003（禁止遮蔽）拦住，跨篇合并后不报 E3003，就漏到这里了。
 	for _, g := range p.全局 {
 		c.变量[g.名] = g.类型
+	}
+	for _, 参 := range fp.参数 {
+		c.变量[参.名] = 参.类型
 	}
 	// 调用栈帧（§1.12.1）：未捕获的抛出要打印文本 + 调用栈。
 	// 入口压帧、每个 return 前弹帧；提升声明与块重排都不会打乱相对顺序。
@@ -1082,10 +1102,10 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	}
 	名 := n.List[1].Atom
 	实参 := n.List[2:]
-	// 内存内置按手册 §1.17 排在裸机目标之后实现（§1.10.4 也标了「推迟」）：
+	// 内存内置按手册 L1504「实现随 bare 推迟」排在裸机目标之后：
 	// 语法与语义合法，但当前不生成代码——明确报错，不许静默返回 0
 	if 中文, ok := emit内存内置[名]; ok {
-		return "", fmt.Errorf("「%s」需要 bare profile：手册 §1.17 把内存内置排在裸机目标之后实现，当前目标不生成代码", 中文)
+		return "", fmt.Errorf("「%s」是系统层内存内置（手册 §1.10 L1504，实现随 bare 推迟），当前目标不生成代码", 中文)
 	}
 	// 枚举/联合构造：`数值【大值：1】` → (call shu_zhi (labeled da_zhi 1))，
 	// 结果就是成员标签常量（R-SER-136）
@@ -1297,10 +1317,14 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		结 = "(opt Int64)"
 	case "rt_opt_make_f":
 		结 = "(opt Float64)" // 小数载荷：值类型是小数，表示仍是同一个 SOpt
+	case "rt_opt_make_s":
+		结 = "(opt Text)" // 文本载荷：`成败〈整数、文本〉` 的错误信息槽（§1.8.2 L1225）
 	case "rt_opt_tag", "rt_opt_val":
 		结 = "Int64"
 	case "rt_opt_val_f", "rt_opt_checked_val_f":
 		结 = "Float64"
+	case "rt_opt_val_s", "rt_opt_checked_val_s":
+		结 = "Text"
 	case "rt_opt_checked_val":
 		结 = "Int64"
 	}
@@ -1316,6 +1340,32 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	return "0", nil
 }
 
+// 类型记号 把类型串切成记号（ASCII 括号/空格/全角尖括号/顿号都是边界）。
+func 类型记号(s string) []string {
+	部 := []string{}
+	起 := -1
+	是边 := func(c rune) bool {
+		return c == '(' || c == ')' || c == ' ' || c == '\t' || c == '〈' || c == '〉' || c == '、'
+	}
+	r := []rune(s)
+	for i := 0; i < len(r); i++ {
+		if 是边(r[i]) {
+			if 起 >= 0 {
+				部 = append(部, string(r[起:i]))
+				起 = -1
+			}
+			continue
+		}
+		if 起 < 0 {
+			起 = i
+		}
+	}
+	if 起 >= 0 {
+		部 = append(部, string(r[起:]))
+	}
+	return 部
+}
+
 // 单态实例 按实参类型为泛型登记一份单态化实例（§1.13.3），返回实例名。
 // 同一组实参类型只发一份：实例表既做去重，也让递归/多次调用共享代码。
 func (c *三地址) 单态实例(名 string, 实参 []*sir.Node) (string, error) {
@@ -1329,14 +1379,14 @@ func (c *三地址) 单态实例(名 string, 实参 []*sir.Node) (string, error)
 			break
 		}
 		形 := f.参数[i].类型
-		if !f.类型参数[形] {
-			continue
-		}
 		实 := 替换类型(c.言类型(参), c.环境)
-		if f.类型参数[实] {
-			return "", fmt.Errorf("E4020 泛型『%s』的类型参数「%s」在本处无法确定（实参类型仍是类型参数）", 名, 形)
+		// 类型参数常嵌在容器里（`(list jia_xing)`），只查顶层名字永远配不上（R-SER-273）
+		配型(形, 实, f.类型参数, 环境)
+	}
+	for 参 := range f.类型参数 {
+		if v, ok := 环境[参]; ok && f.类型参数[v] {
+			return "", fmt.Errorf("E4020 泛型『%s』的类型参数「%s」在本处无法确定（实参类型仍是类型参数）", 名, 参)
 		}
-		环境[形] = 实
 	}
 	// 实例名 = 原名 + 按类型参数名排序的类型后缀，保证同一组类型稳定同一份代码
 	键 := make([]string, 0, len(环境))

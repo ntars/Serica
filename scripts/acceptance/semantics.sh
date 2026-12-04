@@ -7,6 +7,8 @@
 #   3 每份含 9 个字段：编号/标题/层/状态/描述/正例/反例/错误码/一致性测试
 #   4 每份「层」必须是 词法/语法/名字/类型/语义 之一
 #   5 「一致性测试：」非「无」时，指向的文件必须存在
+#   6 「一致性测试：」指向的文件真跑一遍：反例须报错、正例须通过
+#     （S-068 白名单跳过：E4007 是运行时诊断，见 R-SER-258）
 #
 # 注意：macOS 自带 bash 3.2 不支持中文变量名，变量全用 ASCII（ERRORS R-SER-62）。
 
@@ -45,6 +47,20 @@ for f in "$dir"/S-*.md; do
     if [ ! -f "$ref" ]; then
       bad="${bad} 引用不存在(${ref})"
     fi
+    # 真跑：反例必须报错，正例必须通过（R-SER-258）。
+    # 运行时诊断类规则静态跑不出来，按 basename 白名单跳过（见 runtime_rules）。
+    case "$(basename "$f" .md)" in
+      S-068) : ;;   # E4007 读取未激活成员：运行时才触发，覆盖在 tests/端到端
+      *)
+        if [ -f "$ref" ] && [ -x ./serica ]; then
+          if ./serica check "$ref" >/dev/null 2>&1; then rc=0; else rc=1; fi
+          case "$ref" in
+            */反例/*) [ "$rc" -eq 0 ] && bad="${bad} 反例却通过(${ref})" ;;
+            *)        [ "$rc" -ne 0 ] && bad="${bad} 正例却报错(${ref})" ;;
+          esac
+        fi
+        ;;
+    esac
   fi
 
   if [ -z "$bad" ]; then

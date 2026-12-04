@@ -112,12 +112,14 @@ func (e *环境) 收集(art *parse.Article) {
 		case *parse.SetSection:
 			for _, c := range s.Entries {
 				e.变量[c.Name] = e.归一(c.TypeRef)
+				e.查声明里的列表(c.TypeRef)
 			}
 		case *parse.RecordSection:
 			for _, r := range s.Entries {
 				字段 := map[string]string{}
 				for _, f := range r.Fields {
 					字段[f.Name] = e.归一(f.TypeRef)
+					e.查声明里的列表(f.TypeRef)
 				}
 				e.记录[r.Name] = 字段
 				for _, f := range r.Fields {
@@ -273,6 +275,131 @@ func (e *环境) 检查泛型(s *parse.GenericSection) {
 	e.检查体(s.Body)
 }
 
+// 可匹配 判断一个类型能否作为 `匹配：` 的项（§1.6.3）。
+// 标量、枚举、带标签类型可以；容器、指针、记录不行。
+func (e *环境) 可匹配(t string) bool {
+	t = e.归一(t)
+	switch t {
+	case "", 类未知, 类空:
+		return true
+	case 类整数, 类小数, 类字符, 类文本, 类真假, "正整数":
+		return true
+	}
+	if e.泛型[t] {
+		return true
+	}
+	if _, ok := e.枚举[t]; ok {
+		return true
+	}
+	for _, 前缀 := range []string{"可选〈", "成败〈"} {
+		if strings.HasPrefix(t, 前缀) {
+			return true
+		}
+	}
+	if e.联合[t] != nil {
+		return true
+	}
+	return false
+}
+
+// 情形字面类型 给出情形值的字面类型；不是字面量（枚举成员、带标签成员名）返回空串。
+func 情形字面类型(x parse.Expr) string {
+	switch v := x.(type) {
+	case *parse.NumberLit:
+		if v.IsFloat {
+			return 类小数
+		}
+		return 类整数
+	case *parse.TextLit:
+		return 类文本
+	case *parse.BoolLit:
+		return 类真假
+	case *parse.CharLit:
+		return 类字符
+	}
+	return ""
+}
+
+// 可排序 判断一个类型是否支持全序比较（§1.13.2 约束词「可排序」）。
+// 标量（整数/正整数/小数/字符/文本/真假）有定义；容器、记录、联合、指针没有。
+func (e *环境) 可排序(t string) bool {
+	t = e.归一(t)
+	switch t {
+	case "", 类未知, 类空:
+		return true // 推断不出就别拦，交给下游
+	case 类整数, 类小数, 类字符, 类文本, 类真假, "正整数":
+		return true
+	}
+	if e.泛型[t] {
+		return true // 泛型体内由约束负责，实例化时再验
+	}
+	for _, 前缀 := range []string{"列表〈", "数组〈", "字典〈", "指针〈", "可选〈", "成败〈"} {
+		if strings.HasPrefix(t, 前缀) {
+			return false
+		}
+	}
+	// 记录 / 联合 / 枚举 都是复合值，没有定义全序
+	if _, ok := e.记录[t]; ok {
+		return false
+	}
+	if _, ok := e.联合[t]; ok {
+		return false
+	}
+	if _, ok := e.枚举[t]; ok {
+		return false
+	}
+	return true
+}
+
+// 剥容器元素 把「列表〈T〉」「数组〈T〉〈N〉」「可选〈T〉」剥成 T。
+func 剥容器元素(t string) (string, bool) {
+	for _, 前缀 := range []string{"列表〈", "数组〈", "可选〈", "成败〈"} {
+		if strings.HasPrefix(t, 前缀) {
+			余 := t[len(前缀):]
+			if i := strings.Index(余, "〉"); i > 0 {
+				return 余[:i], true
+			}
+		}
+	}
+	return "", false
+}
+
+// 满足约束 判断具体类型能否满足一个约束词（§1.13.2）。
+func (e *环境) 满足约束(t, 约束 string) bool {
+	t = e.归一(t)
+	if t == "" || t == 类未知 || t == 类空 || e.泛型[t] {
+		return true // 推断不出或仍是类型参数：不在这里拦
+	}
+	switch 约束 {
+	case "可复制":
+		// 标量与容器都能赋值传参；记录是值类型浅复制（§1.20 #24）
+		return true
+	case "可比较":
+		return e.可比较(t)
+	case "可排序":
+		return e.可排序(t)
+	case "可哈希":
+		return e.可比较(t) // 与可比较同域：复合值不能直接进匹配
+	}
+	return true
+}
+
+// 可比较 判断一个类型能否用「等于/不等于」（§1.13.2 约束词「可比较」）。
+func (e *环境) 可比较(t string) bool {
+	// 序比较是「可比较」的超集检查之外的另一维：能比等于不代表能排全序，
+	// 但复合值两样都不行，所以直接复用判据。
+	return e.可排序(t)
+}
+
+// 要求可排序 在序比较处拦不可排序的操作数。
+func (e *环境) 要求可排序(n *parse.BinaryExpr, t string) {
+	if e.可排序(t) {
+		return
+	}
+	e.报("类型不符：运算符「%s」要求全序，而「%s」没有定义全序（§1.13.2 可排序）。"+
+		"复合值请逐字段比较，或先取标量字段再比", n.Op, 显示(e.归一(t)))
+}
+
 // 扫约束 找出体内对类型参数施加的运算要求。
 func (e *环境) 扫约束(st parse.Statement, 需要 map[string]map[string]bool) {
 	标记 := func(x parse.Expr) {
@@ -388,6 +515,25 @@ func (e *环境) 检查语句(st parse.Statement) {
 						e.报("成员名不属于该类型：「%s」不是「%s」的成员（§1.20 反例 57）", id.Name, 类型)
 					}
 				}
+			} else {
+				// §1.6.3：『匹配的项类型与 `情形` 值类型必须一致』。
+				// 以前这条完全没查，`匹配：等级。`（整数）配 `情形「优秀」：`（文本）
+				// 五层全绿，llvm/go/rust 三后端编译失败，C 后端静默跳过该情形
+				// 直接落 `其他`，输出看起来正常但逻辑是错的（R-SER-345）。
+				if !e.可匹配(类型) {
+					e.报("类型不符：`匹配：` 的项是「%s」，它不是可匹配类型（§1.6.3）。"+
+						"可匹配的只有标量、枚举与带标签类型（联合/可选/成败）", 显示(类型))
+				} else {
+					for _, c := range ms.Cases {
+						if 字 := 情形字面类型(c.Pattern); 字 != "" {
+							期 := e.归一(类型)
+							if 期 != 类未知 && 期 != 字 && !(字 == 类整数 && 期 == "正整数") {
+								e.报("类型不符：`情形` 的值是「%s」，而被匹配的项是「%s」——"+
+									"项类型与情形值类型必须一致（§1.6.3）", 显示(字), 显示(期))
+							}
+						}
+					}
+				}
 			}
 			// §1.5.7 规则 9 / §1.20 反例 59：匹配缺「其他」要穷尽。
 			// 唯一例外：联合/可选/成败且全部成员已列出（穷尽性编译期可证）。
@@ -423,6 +569,9 @@ func (e *环境) 检查语句(st parse.Statement) {
 		// 带类型赋值「甲〈整数〉记为…」：声明类型即目标类型（句式 2）
 		if s.Type != "" {
 			e.变量[s.Target] = e.归一(s.Type)
+			if e.归一(s.Type) == "正整数" && (是负数常量(s.Value) || 是负数字面量(s.Value)) {
+				e.报("类型不符：「%s」声明为「正整数」，不接受负数（§1.8）", s.Target)
+			}
 			// 窄化是「类型不符」的更具体情形：命中窄化时只报 E4002，
 			// 不叠一条笼统的 E4001（同一处两条诊断 = 刷屏，见 ERRORS R-SER-154）。
 			if !兼容(e.归一(s.Type), 值) && !窄化(e.归一(s.Type), 值) {
@@ -447,6 +596,13 @@ func (e *环境) 检查语句(st parse.Statement) {
 			e.变量[s.Target] = 值
 			return
 		}
+		if 目标 == "正整数" && (是负数常量(s.Value) || 是负数字面量(s.Value)) {
+			e.报("类型不符：「%s」声明为「正整数」，不接受负数（§1.8）", s.Target)
+		}
+		// 带标签构造的载荷检查：目标类型是 `可选〈T〉`/`成败〈T〉` 而右值是
+		// `可选【有值：…】` 时，推断右值此刻拿不到 T（构造名里不带类型参数），
+		// 得靠目标类型解出载荷再比对（§1.8.2 检查第 3 条 / E4014，R-SER-229）。
+		e.校带标签载荷(s.Value, 目标)
 		if !兼容(目标, 值) && !窄化(目标, 值) {
 			e.报("类型不符：「%s」声明为「%s」，右值是「%s」（§1.8）", s.Target, 目标, 显示(值))
 		}
@@ -489,6 +645,17 @@ func (e *环境) 检查语句(st parse.Statement) {
 			for i, a := range s.Args {
 				实 := e.归一(e.推断(a))
 				if 实 == 类未知 || 实 == 类空 {
+					continue
+				}
+				// `正整数` 不接受负数（§1.8 L1106 / R-SER-308）：
+				// 赋值路径已拦，但函数调用的实参走这里，务必同步拦。
+				if 形参[i] == "正整数" && (是负数常量(a) || 是负数字面量(a)) {
+					e.报("类型不符：第%d个实参声明为「正整数」，不接受负数（§1.8）", i+1)
+				}
+				// 形参是泛型类型参数（`甲型`）时不比对：真实类型由单态化按实参绑定，
+				// 拿 `甲型` 去比 `整数` 永远不等。手册 §1.13.1 的 `交换【甲、乙】`
+				// 就是这么被误报成「参数类型不符」的（R-SER-343）。
+				if e.泛型[形参[i]] {
 					continue
 				}
 				if !兼容(形参[i], 实) {
@@ -547,6 +714,13 @@ func (e *环境) 推断(x parse.Expr) string {
 		if t, ok := e.变量[v.Name]; ok {
 			return t
 		}
+		// 零参函数引用即调用，类型取其结果类型（R-SER-293）。局部变量优先，
+		// 所以在 变量 表之后查——遮蔽仍然生效。
+		if 参, ok := e.函数参[v.Name]; ok && len(参) == 0 {
+			if t, ok := e.函数[v.Name]; ok {
+				return 规整(t)
+			}
+		}
 		if e.泛型[v.Name] {
 			return v.Name
 		}
@@ -569,6 +743,17 @@ func (e *环境) 推断(x parse.Expr) string {
 		case "并且", "或者":
 			return 类真假
 		case "等于", "不等于", "大于", "小于", "不大于", "不小于":
+			// 序比较（>、<、>=、<=）要求全序，也就是 §1.13.2 的「可排序」。
+			// 以前这里直接返回真假，列表/数组/记录拿来比也能过，
+			// 然后三个后端在代码生成阶段炸、C 后端还静默给出 `假`（R-SER-344）。
+			if v.Op != "等于" && v.Op != "不等于" {
+				// 两个操作数都不可排序时只报一次：diagq 约定单文件单码不重复。
+				if !e.可排序(左) {
+					e.要求可排序(v, 左)
+				} else if !e.可排序(右) {
+					e.要求可排序(v, 右)
+				}
+			}
 			return 类真假
 		case "连接":
 			return 类文本
@@ -576,12 +761,14 @@ func (e *环境) 推断(x parse.Expr) string {
 			return 类整数
 		case "除以":
 			e.拒真假(v, "除以", 左, 右)
+			e.拒混算(v, "除以", 左, 右)
 			if 左 == 类小数 || 右 == 类小数 {
 				return 类小数
 			}
 			return 类整数
 		case "加上", "减去", "乘以":
 			e.拒真假(v, "加上/减去/乘以", 左, 右)
+			e.拒混算(v, "加上/减去/乘以", 左, 右)
 			if 左 == 类小数 || 右 == 类小数 {
 				return 类小数
 			}
@@ -663,6 +850,11 @@ func (e *环境) 推断(x parse.Expr) string {
 
 func (e *环境) 推断调用(v *parse.CallExpr) string {
 	名 := 基名(v.Name)
+	// 列表构造统一先查元素类型：`列表〈文本〉【…】` 这类带元素的形态
+	// 以前没有专门分支，会一路走到 emit 才炸，C 后端还静默截断精度（R-SER-336）。
+	if strings.HasPrefix(v.Name, "列表〈") {
+		e.查列表元素类型(v.Name)
+	}
 	// 带标签类型构造：记录名 / 联合名 / 枚举名 / 可选 / 成败
 	if 字段, ok := e.记录[名]; ok {
 		见 := map[string]bool{}
@@ -734,10 +926,25 @@ func (e *环境) 推断调用(v *parse.CallExpr) string {
 				e.报("构造带标签类型必须写成员名：「%s」的实参须写成「成员名：值」（§1.20 反例 54）", 名)
 			}
 		}
+		// 载荷类型（§1.8.2 编译器检查第 3 条 / E4014）。记录与联合分支早就做了，
+		// 这里原来只查「恰好一个」「须写成员名」，`可选〈整数〉` 收文本载荷竟然四项全过（R-SER-229）。
+		if 标签, 值, 有标签 := 拆标签(v.Args[0]); 有标签 && 值 != nil {
+			if 载, ok := 带标签载荷(e.期望, 名); ok {
+				e.期望 = 载
+				实 := e.推断(值)
+				e.期望 = ""
+				if !兼容(e.归一(载), e.归一(实)) {
+					e.报("成员载荷类型不符：「%s」声明为「%s」，实得「%s」（§1.8.2）", 标签, 载, 显示(实))
+				}
+			} else {
+				e.推断(值)
+			}
+		}
 		return v.Name
 	}
 	if strings.HasPrefix(v.Name, "列表〈") && len(v.Args) == 0 {
 		// `列表〈整数〉【】`：元素类型已在调用名里写明（§1.7.3）
+		e.查列表元素类型(v.Name)
 		return v.Name
 	}
 	if 名 == "列表" && len(v.Args) == 0 {
@@ -751,8 +958,55 @@ func (e *环境) 推断调用(v *parse.CallExpr) string {
 		return 类未知
 	}
 	if t, ok := e.函数[名]; ok {
-		for _, a := range v.Args {
-			e.推断(a)
+		// 普通函数调用必须对账形参与实参（§1.6 句式 14）。
+		// 此前这里只 e.推断(a) 不比对，`正整数` 形参传 `负5`/`文本` 都能过（R-SER-309）。
+		if 形, ok := e.函数参[名]; ok {
+			if len(v.Args) != len(形) {
+				e.报("参数个数不符：「%s」要 %d 个，实给 %d 个（§1.6 句式 14）", 名, len(形), len(v.Args))
+			} else {
+				for i, a := range v.Args {
+					实 := e.归一(e.推断(a))
+					if 实 == 类未知 || 实 == 类空 {
+						continue
+					}
+					if 形[i] == "正整数" && (是负数常量(a) || 是负数字面量(a)) {
+						e.报("类型不符：「%s」第%d个参数声明为「正整数」，不接受负数（§1.8）", 名, i+1)
+					}
+				}
+				// 类型参数按实参绑定成具体类型（§1.13.3 单态化），再验它满足不满足
+				// 声明的约束（§1.13.2「不满足约束的实例化在编译期报错」）。
+				// 不绑的话 `结果记为取大【甲、乙】` 的右值类型是「甲型」，
+				// 跟「整数」不兼容，报 E4001（R-SER-343）。
+				绑定 := map[string]string{}
+				for i, p := range 形 {
+					if e.泛型[p] {
+						if 实 := e.归一(e.推断(v.Args[i])); 实 != 类未知 && 实 != 类空 {
+							绑定[p] = 实
+						}
+						continue
+					}
+					// `列表〈甲型〉` 这类容器形参：剥一层元素类型再绑
+					if 内, ok := 剥容器元素(p); ok && e.泛型[内] {
+						if 实内, ok := 剥容器元素(e.归一(e.推断(v.Args[i]))); ok {
+							绑定[内] = 实内
+						}
+					}
+				}
+				for tp, 具体 := range 绑定 {
+					for 约束 := range e.泛型约束[tp] {
+						if e.满足约束(具体, 约束) {
+							continue
+						}
+						e.报("泛型约束不足：实例化把「%s」绑成「%s」，它不满足「%s」约束（§1.13.2）",
+							tp, 显示(具体), 约束)
+					}
+				}
+				if e.泛型[t] {
+					if 具体, ok := 绑定[t]; ok {
+						t = 具体
+					}
+				}
+			}
 		}
 		return t
 	}
@@ -786,6 +1040,21 @@ func (e *环境) 推断调用(v *parse.CallExpr) string {
 }
 
 // 拒真假 拦住「真假 当整数算」——这类错一旦放过，会一路错到目标语言报语法错。
+// 拒混算 拦「整数 + 小数」这类隐式混算（§1.8）。
+// 静默提升会让结果宽度由后端自己决定：Go 推 float64、C 可能截断成 int，
+// 四目标一致性就靠运气了（R-SER-226）。
+func (e *环境) 拒混算(v *parse.BinaryExpr, 位 string, 左, 右 string) {
+	if 左 == 类未知 || 右 == 类未知 {
+		return
+	}
+	左小 := 左 == 类小数
+	右小 := 右 == 类小数
+	if 左小 == 右小 {
+		return
+	}
+	e.报("整数与小数不得隐式混算：「%s」两侧一侧整数一侧小数，须显式转换（§1.8）", 位)
+}
+
 func (e *环境) 拒真假(v *parse.BinaryExpr, 位 string, 左, 右 string) {
 	for _, t := range []string{左, 右} {
 		if e.归一(t) == 类真假 {
@@ -819,7 +1088,72 @@ func 拆标签(x parse.Expr) (string, parse.Expr, bool) {
 	return "", x, false
 }
 
+// 是负数常量 判断右值是否为编译期可知的负数字面量（`负5` / `-5`）。
+// 手册 §1.8 L1106：`正整数` 不接受 `负`（R-SER-305/306）。
+// 只认字面量；变量取负（`负甲`）不在编译期可知范围，暂不拦。
+func 是负数常量(x parse.Expr) bool {
+	u, ok := x.(*parse.UnaryExpr)
+	if !ok || (u.Op != "负" && u.Op != "取反" && u.Op != "-") {
+		return false
+	}
+	// `Op` 本身已经是负号，操作数就是正的整数字面量（`负5` → Op:"负", Value:"5"）。
+	// 所以要判的是「操作数是整数字面量」，不是「操作数值带负号」。
+	if n, ok := u.Operand.(*parse.NumberLit); ok {
+		return !n.IsFloat
+	}
+	return false
+}
+
+// 有些词法器把 `负5` 直接合成为 NumberLit{Value:"-5"}（不生成 UnaryExpr），
+// 所以字面量本身带负号也要认。
+func 是负数字面量(x parse.Expr) bool {
+	if n, ok := x.(*parse.NumberLit); ok && !n.IsFloat {
+		return strings.HasPrefix(n.Value, "-")
+	}
+	return false
+}
+
 // 兼容 判断「值」能否直接放进「目标」（不做隐式窄化）。
+// 查声明里的列表 扫声明类型串里出现的每个 `列表〈T〉`，对其元素类型做支持性检查。
+// 记录字段、参数、设定段都走这里（R-SER-336）。
+func (e *环境) 查声明里的列表(声明 string) {
+	for 余 := 声明; ; {
+		i := strings.Index(余, "列表〈")
+		if i < 0 {
+			return
+		}
+		余 = 余[i+len("列表〈"):]
+		j := strings.Index(余, "〉")
+		if j < 0 {
+			return
+		}
+		e.查列表元素类型("列表〈" + 余[:j] + "〉")
+	}
+}
+
+// 查列表元素类型 拦下本版还没实现的列表元素类型。
+// 四个后端的列表运行时都只存 int64（`LList.d []int64`、
+// `typedef struct { long long *d; ... } SList`），所以只有整数类元素能真跑。
+// 小数/文本/真假 会一路绿灯到 emit 才炸，C 后端更糟——double 隐式转 long long
+// 静默截断精度。手册 §1.8.2 L1263 确实写了 `成绩〈列表〈小数〉〉`，
+// 属「手册有规格、运行时未做」，在此明确报出来而不是让它炸在编译里（R-SER-336）。
+func (e *环境) 查列表元素类型(名 string) {
+	内 := strings.TrimSuffix(strings.TrimPrefix(名, "列表〈"), "〉")
+	switch e.归一(内) {
+	case "整数", "正整数", "字符":
+		return // 都是 int64 槽，能跑
+	}
+	e.报("列表〈%s〉本版未实现：列表运行时只存 64 位整数，元素类型只支持 整数/正整数/字符（§1.8.2、§1.16 #26）", 内)
+}
+
+// 剥包装 判断 t 是否是 `前缀〈内〉` 形态并取出内层类型。
+func 剥包装(t, 前缀 string) (string, bool) {
+	if !strings.HasPrefix(t, 前缀+"〈") || !strings.HasSuffix(t, "〉") {
+		return "", false
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(t, 前缀+"〈"), "〉"), true
+}
+
 func 兼容(目标, 值 string) bool {
 	if 目标 == "" || 目标 == 类未知 || 值 == "" || 值 == 类未知 || 值 == 类空 {
 		return true
@@ -835,11 +1169,21 @@ func 兼容(目标, 值 string) bool {
 	if 目标 == 类小数 && 值 == 类整数 {
 		return true
 	}
+	// 易变〈T〉/指针〈T〉 在类型层放行，交给语义层报「文章层不得使用」（§1.20 反例 27、§1.10.4）。
+	// 否则类型层的笼统 E4001「右值是整数」会先短路，语义层那句专门的
+	// 「易变只允许出现在「系统：」段内」永远发不出来（R-SER-334）。
+	if 内, ok := 剥包装(目标, "易变"); ok && (值 == 内 || 兼容(内, 值)) {
+		return true
+	}
+	if 内, ok := 剥包装(目标, "指针"); ok && (值 == 内 || 兼容(内, 值)) {
+		return true
+	}
 	// 泛型参数接受任意实参，约束由 §1.8.4 单独检查
 	if 目标 == "整数" && 值 == "正整数" {
 		return true
 	}
-	// 字面量 0/正数放进正整数：常量正性由常量求值另行核对（TODO）
+	// 字面量 0/正数放进正整数：负数字面量已在赋值/实参处拦（R-SER-307/308），
+	// 这里仍放行类型层面的「整数 → 正整数」（§1.8 L1106）。
 	if 目标 == "正整数" && 值 == 类整数 {
 		return true
 	}
@@ -919,4 +1263,45 @@ func 显示(t string) string {
 		return 类未知
 	}
 	return t
+}
+
+// 带标签载荷 从期望类型里解出载荷：`可选〈整数〉`/`成败〈文本〉` → `整数`/`文本`。
+// 期望不是该形状时返回 false，调用方按「无法判定」放行（不误报）。
+func 带标签载荷(期望, 构造名 string) (string, bool) {
+	前 := 构造名 + "〈"
+	if !strings.HasPrefix(期望, 前) || !strings.HasSuffix(期望, "〉") {
+		return "", false
+	}
+	内 := 期望[len(前) : len(期望)-len("〉")]
+	if 内 == "" {
+		return "", false
+	}
+	// 多载荷（`成败〈整数、文本〉`）载荷形状取决于成员，这里不判，免得误报
+	if strings.Contains(内, "、") {
+		return "", false
+	}
+	return 内, true
+}
+
+// 校带标签载荷 比对 `可选【有值：x】`/`成败【成功：x】` 的载荷类型。
+func (e *环境) 校带标签载荷(右 parse.Expr, 目标 string) {
+	call, ok := 右.(*parse.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return
+	}
+	载, ok := 带标签载荷(目标, 基名(call.Name))
+	if !ok {
+		return
+	}
+	标签, 值, 有标签 := 拆标签(call.Args[0])
+	if !有标签 || 值 == nil || (标签 != "有值" && 标签 != "成功") {
+		return
+	}
+	旧 := e.期望
+	e.期望 = 载
+	实 := e.推断(值)
+	e.期望 = 旧
+	if !兼容(e.归一(载), e.归一(实)) {
+		e.报("成员载荷类型不符：「%s」声明为「%s」，实得「%s」（§1.8.2）", 标签, 载, 显示(实))
+	}
 }
