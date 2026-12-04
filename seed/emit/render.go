@@ -18,6 +18,7 @@ type 渲染 struct {
 	缩       int
 	语言      string
 	全局集     map[string]bool   // 全局名查表（全() 里做 env. 前缀替换，线性扫描对大局太慢）
+	当前形参   map[string]bool   // 正在渲染的函数的形参名：形参是裸名，不能加 env.（R-SER-341）
 	数组元素    map[string]string // C 目标：数组变量 → 元素类型串（文本字面量要包一层）
 	数组长     map[string]string // 数组变量 → 长度串（C 的定长数组结构体不带 n，越界检查要用）
 	变量类型    map[string]string // 变量 → 类型串，供数组取值/赋值判断元素类型
@@ -127,6 +128,15 @@ func goType(t string) string {
 	if strings.HasPrefix(t, "(opt ") || strings.HasPrefix(t, "(result ") {
 		return "SOpt"
 	}
+	// 弱引用（§1.10.3「不增计数」）：当可空指针，四个后端都不插 retain。
+	// 不能落到末尾兜底原样返回 `(weak T)`——那不是任何目标语言的合法类型（R-SER-333）。
+	if strings.HasPrefix(strings.TrimSpace(t), "(weak ") && strings.HasSuffix(strings.TrimSpace(t), ")") {
+		// 弱引用（§1.10.3「不增计数」）：值表示与内部类型同一份，
+		// 只是 ARC 侧不插 retain/release。故直接映射到内部类型——
+		// 映射成指针会要求赋值处插取址，而降级层没有 addr 节点（R-SER-333）。
+		内 := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(t), "(weak "), ")"))
+		return goType(内)
+	}
 	if 内, ok := 包装内部(t); ok {
 		return goType(内)
 	}
@@ -154,6 +164,12 @@ func goType(t string) string {
 func cType(t string) string {
 	if strings.HasPrefix(strings.TrimSpace(t), "(opt ") || strings.HasPrefix(strings.TrimSpace(t), "(result ") {
 		return "SOpt"
+	}
+	// 弱引用（§1.10.3）：可空指针，不增计数（R-SER-333）。
+	if strings.HasPrefix(strings.TrimSpace(t), "(weak ") && strings.HasSuffix(strings.TrimSpace(t), ")") {
+		// 同上：弱引用与内部类型同一份值表示（R-SER-333）。
+		内 := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(t), "(weak "), ")"))
+		return cType(内)
 	}
 	if 内, ok := 包装内部(t); ok {
 		return cType(内)
@@ -188,6 +204,12 @@ func c数组名(元素, 长 string) string {
 func rustType(t string) string {
 	if strings.HasPrefix(strings.TrimSpace(t), "(opt ") || strings.HasPrefix(strings.TrimSpace(t), "(result ") {
 		return "SOpt"
+	}
+	// 弱引用（§1.10.3）：裸指针，不增计数，不参与 Rc 循环（R-SER-333）。
+	if strings.HasPrefix(strings.TrimSpace(t), "(weak ") && strings.HasSuffix(strings.TrimSpace(t), ")") {
+		// 同上：弱引用与内部类型同一份值表示（R-SER-333）。
+		内 := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(t), "(weak "), ")"))
+		return rustType(内)
 	}
 	if 内, ok := 包装内部(t); ok {
 		return rustType(内)
@@ -471,8 +493,21 @@ func 参数字符串C(ps []字段) string {
 }
 
 func (r *渲染) 参数字符串Rust(f *函数程序) string {
+	// 被赋值的形参必须声明成 mut：`数记为数加上1` 是对形参赋值，
+	// 而 Rust 的形参默认不可变，报 E0384 `cannot assign to immutable argument`。
+	// 只有真被写的才加 mut，避免整片 unused_mut 警告（R-SER-343）。
+	被写 := map[string]bool{}
+	for _, 条 := range f.指令 {
+		if 条.K == "assign" && 条.T != "字段" && 条.A != "" {
+			被写[条.A] = true
+		}
+	}
 	var 段 []string
 	for _, p := range f.参数 {
+		if 被写[p.名] {
+			段 = append(段, "mut "+p.名+": "+rustType(p.类型))
+			continue
+		}
 		类 := rustType(p.类型)
 		// 列表参数要按 &mut 传给运行时（元素写入是共享状态），绑定必须可变
 		if 类 == "LList" {
@@ -538,7 +573,7 @@ func (r *渲染) 全(s string) string {
 					r.全局集[g.名] = true
 				}
 			}
-			if r.全局集[词] {
+			if r.全局集[词] && !r.当前形参[词] {
 				前缀 := "env."
 				if r.env名 != "" {
 					前缀 = r.env名 + "."
@@ -1240,7 +1275,14 @@ func (r *渲染) 数组下标(表, 值 string) string {
 	case "go":
 		return fmt.Sprintf("rt_arr_chk(%s, int64(len(%s)))", 值, 表)
 	default:
-		return fmt.Sprintf("rt_arr_chk(%s, %s.len())", 值, 表)
+		// Rust 的篇级名都挂在 env 结构上：`fen_shu.len()` 里裸名找不到（R-SER-339）。
+		// 已经带 `env.` 前缀的（读取路径传进来的形态）不要重复加。
+		// 用 r.全：篇里没有任何全局量时它原样返回，不会凭空造出 env（R-SER-339）。
+		名 := 表
+		if !strings.Contains(名, ".") {
+			名 = r.全(表)
+		}
+		return fmt.Sprintf("rt_arr_chk(%s, %s.len())", 值, 名)
 	}
 }
 
@@ -1564,6 +1606,12 @@ func rust实参(名 string, 参 []string) []string {
 	出 := make([]string, len(参))
 	copy(出, 参)
 	switch 名 {
+	// 带标签类型的读接口按 &SOpt 收：SOpt 含 String 槽后不再是 Copy，
+	// 同一个变量被 tag/val 连读两次会 move（R-SER-337）。
+	case "rt_opt_tag", "rt_opt_val", "rt_opt_val_f", "rt_opt_checked_val", "rt_opt_val_s":
+		if len(出) > 0 {
+			出[0] = "&" + 出[0]
+		}
 	case "rt_push", "rt_remove", "rt_insert", "rt_set":
 		if len(出) > 0 {
 			出[0] = "&mut " + 出[0]
@@ -1738,9 +1786,18 @@ func (r *渲染) 发函数Go(f *函数程序) {
 }
 
 func (r *渲染) 发函数体(f *函数程序) {
+	// 函数体里形参是裸名（`fn(yi)` 而不是 `env.yi`）。跨篇合并后形参与篇级全局
+	// 可以同名，全() 只按全局集判就会把形参也改成 env. 前缀，
+	// 于是 `rt_iadd(env.yi, 1)` 配 `fn(yi: i64)` 报 E0308（R-SER-341）。
+	旧 := r.当前形参
+	r.当前形参 = make(map[string]bool, len(f.参数))
+	for _, p := range f.参数 {
+		r.当前形参[p.名] = true
+	}
 	for _, 条 := range f.指令 {
 		r.发指令(条)
 	}
+	r.当前形参 = 旧
 }
 
 func (r *渲染) 发主程序Go(列表全局 []string) {
@@ -1769,7 +1826,11 @@ func (r *渲染) 发主程序Go(列表全局 []string) {
 				名 := st.List[1].Atom
 				表, _ := 例值(r.程, st.List[2])
 				if 表 == "" {
-					continue // 无法静态写出的期望值：跳过，不生成非法代码
+					// 无法静态写出的期望值：显式失败，不静默丢断言（R-SER-352）。
+					// 三个后端在这一点上必须一致——静默会让例段看起来通过了。
+					r.行("rt_raise(\"例段期望值的写法本目标暂不支持（§1.6.6）：期望值只支持字面量、构造、列表字面量\")")
+					r.行("rt_err_fatal()")
+					continue
 				}
 				值[名] = 表
 				期望类型[名] = r.类型of(名)
@@ -1971,7 +2032,10 @@ func 字面值(n *sir.Node) (string, bool) {
 	if len(n.List) >= 2 && n.List[0].Atom == "nil" {
 		return "rt_new_list()", true
 	}
-	return "0", false
+	// 「不认识」的哨兵必须是空串：调用点是按 `表 == ""` 判的。
+	// 以前这里返回 "0"，于是凡解析不了的期望值都被当成字面量 0，
+	// `例：结果记为三倍加一【2】`（期望 7）会比 `7 != 0` 而误报断言失败（R-SER-352）。
+	return "", false
 }
 
 func 记录序(p *程序) []string {

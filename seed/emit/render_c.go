@@ -22,7 +22,7 @@ const c运行时代码 = `#include <stdio.h>
 typedef struct { char *p; long len; } SText;
 typedef struct { long long *d; long n, cap; } SList;
 /* tag + 双载荷槽：整数用 val，小数用 f（单槽装 double 会截断，§1.8.2.2） */
-typedef struct { long long tag; long long val; double f; } SOpt;
+typedef struct { long long tag; long long val; double f; SText *s; } SOpt;
 
 static long rune_count(const char *s) {
     long n = 0;
@@ -253,14 +253,20 @@ SOpt rt_opt_make(long long tag, long long v) { SOpt r; r.tag = tag; r.val = v; r
 long long rt_opt_tag(SOpt o) { return o.tag; }
 long long rt_opt_val(SOpt o) { return o.val; }
 long long rt_opt_checked_val(SOpt o, long long expect) {
-    if (o.tag != expect) { rt_panic(rt_text_lit("联合成员不匹配")); }
+    if (o.tag != expect) { rt_raise(rt_text_lit("联合成员不匹配")); }
     return o.val;
 }
 SOpt rt_opt_make_f(long long tag, double v) { SOpt r; r.tag = tag; r.f = v; return r; }
 double rt_opt_val_f(SOpt o) { return o.f; }
 double rt_opt_checked_val_f(SOpt o, long long expect) {
-    if (o.tag != expect) { rt_panic(rt_text_lit("联合成员不匹配")); }
+    if (o.tag != expect) { rt_raise(rt_text_lit("联合成员不匹配")); }
     return o.f;
+}
+SOpt rt_opt_make_s(long long tag, SText *v) { SOpt r; r.tag = tag; r.s = v; return r; }
+SText *rt_opt_val_s(SOpt o) { return o.s; }
+SText *rt_opt_checked_val_s(SOpt o, long long expect) {
+    if (o.tag != expect) { rt_raise(rt_text_lit("联合成员不匹配")); }
+    return o.s;
 }
 
 // ── 通道（§1.11.5）：有界队列，满/空都阻塞。容量 0 是同步通道（发送方等到接收方取走）。
@@ -770,6 +776,11 @@ func (r *渲染) 发主程序C() {
 				名 := st.List[1].Atom
 				值, _ := 例值C(r.程, st.List[2])
 				if 值 == "" {
+					// 例段期望值是复合表达式（函数调用等）：这个迷你解释器解析不了。
+					// 以前直接 continue，等于**静默丢掉这条断言**，例段看起来通过
+					// 其实什么都没验（R-SER-349）。宁可显式失败也不给假绿。
+					r.行("rt_raise(rt_text_lit(\"例段期望值的写法本目标暂不支持（§1.6.6）：期望值只支持字面量、构造、列表字面量\"));")
+					r.行("rt_err_fatal();")
 					continue
 				}
 				期望 = append(期望, 名)
@@ -783,7 +794,7 @@ func (r *渲染) 发主程序C() {
 			名 := st.List[1].Atom
 			t := 类型串(st.List[2])
 			名表[名] = t
-			r.发例值C(t, 名, st.List[3])
+			r.发例值C在(t, 名, st.List[3], r.是全局名(名))
 		}
 		var 实参 []string
 		for _, 参 := range p.规则.参数 {
@@ -849,12 +860,27 @@ func (r *渲染) 发主程序C() {
 }
 
 func (r *渲染) 发例值C(t, 名 string, n *sir.Node) {
+	r.发例值C在(t, 名, n, false)
+}
+
+// 发例值C在 是 发例值C 的本体。只赋值=true 时不给名字加类型前缀——
+// `设定：`/`输出：` 声明的名字在 C 里是模块级全局，例段里再 `long long jia = 10;`
+// 会建一个同名局部遮住它，而 `rule()` 读的是全局，于是拿到 0（R-SER-348）。
+func (r *渲染) 发例值C在(t, 名 string, n *sir.Node, 只赋值 bool) {
 	ct := cType(t)
+	声明 := func(值 string) string {
+		if 只赋值 {
+			return fmt.Sprintf("%s = %s;", 名, 值)
+		}
+		return fmt.Sprintf("%s %s = %s;", ct, 名, 值)
+	}
 	// 记录构造里有列表字面量字段：复合字面量表达不了「建列表 + 逐个 push」，
 	// 只能展开成语句，否则 `考生【三科：列表【95、95、95】】` 会传进去一个空列表（R-SER-210）
 	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "call" && 有列表字面量字段(n) {
 		if _, 是记录 := r.程.记录[n.List[1].Atom]; 是记录 {
-			r.行(fmt.Sprintf("%s %s;", ct, 名))
+			if !只赋值 {
+				r.行(fmt.Sprintf("%s %s;", ct, 名))
+			}
 			for _, 参 := range n.List[2:] {
 				if len(参.List) < 3 || 参.List[0].Atom != "labeled" {
 					continue
@@ -879,19 +905,19 @@ func (r *渲染) 发例值C(t, 名 string, n *sir.Node) {
 		}
 	}
 	if 值, ok := 例值C(r.程, n); ok {
-		r.行(fmt.Sprintf("%s %s = %s;", ct, 名, 值))
+		r.行(声明(值))
 		return
 	}
 	// 列表字面量：逐个 push
 	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "list-literal" {
-		r.行(fmt.Sprintf("%s %s = rt_new_list();", ct, 名))
+		r.行(声明("rt_new_list()"))
 		for _, e := range n.List[1:] {
 			v, _ := 例值C(r.程, e)
 			r.行(fmt.Sprintf("rt_push(%s, %s);", 名, v))
 		}
 		return
 	}
-	r.行(fmt.Sprintf("%s %s = %s;", ct, 名, 零字面("c", t)))
+	r.行(声明(零字面("c", t)))
 }
 
 // 例值C 生成 C 表达式；文本字面量走 rt_text_lit，记录构造用复合字面量。

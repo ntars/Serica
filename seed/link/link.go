@@ -37,7 +37,7 @@ func Load(主文件 string) (*parse.Article, []check.Error) {
 	l := &加载器{已载: map[string]*篇{}, 篇表: map[string]*篇{}, 栈: map[string]bool{}}
 	主, err := l.读一篇(主文件)
 	if err != nil {
-		return nil, []check.Error{{Message: fmt.Sprintf("导入失败：%v", err)}}
+		return nil, []check.Error{{Message: fmt.Sprintf("%v", err)}}
 	}
 	if 主 == nil {
 		// 词法或语法阶段已失败：错误已进 l.错误，这里不再造第二个消息。
@@ -81,11 +81,15 @@ func (l *加载器) 读一篇(路径 string) (*篇, error) {
 	if err != nil {
 		abs = 路径
 	}
-	if p, ok := l.已载[abs]; ok {
-		return p, nil
-	}
+	// 先查栈再查缓存：已载 是在**开始解析时**就登记的（下面 L109），
+	// 所以「正在载入」和「已载完」在 已载 里长得一样。
+	// 反过来的话，A→B→A 时第二跳命中的是 已载 的 A（还没解析完），
+	// 环检测永远走不到，两篇互导静默通过（R-SER-341）。
 	if l.栈[abs] {
 		return nil, fmt.Errorf("导入成环：%s", 路径)
+	}
+	if p, ok := l.已载[abs]; ok {
+		return p, nil
 	}
 	l.栈[abs] = true
 	defer delete(l.栈, abs)
@@ -128,7 +132,7 @@ func (l *加载器) 读一篇(路径 string) (*篇, error) {
 				}
 				子, err := l.读一篇(子路径)
 				if err != nil {
-					l.错误 = append(l.错误, check.Error{Message: fmt.Sprintf("导入失败：%v", err)})
+					l.错误 = append(l.错误, check.Error{Message: fmt.Sprintf("%v", err)})
 					continue
 				}
 				if 子 == nil {

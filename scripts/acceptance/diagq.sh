@@ -8,7 +8,8 @@
 # 判据（对全部 tests/一致性/反例/*.serica）：
 #   1 一个文件的诊断条数 ≤ 2（超过说明错误恢复在重复报）
 #   2 同一个文件的错误码不重复（同一码刷两次同样是刷屏）
-#   3 定点：反例/60_并行段非赋值 恰好 1 条且不含 E2002
+#   3 不得出现 E9xxx 兜底码（消息必有登记码，R-SER-290）
+#   4 定点：反例/60_并行段非赋值 恰好 1 条且不含 E2002
 #
 # 注意：macOS 自带 bash 3.2 不支持中文变量名，变量全用 ASCII（ERRORS R-SER-62）。
 #
@@ -32,6 +33,13 @@ for f in tests/一致性/反例/*.serica; do
 	if [ "$cnt" -gt 2 ]; then
 		fail=$((fail + 1))
 		echo "刷屏：$(basename "$f") 报了 ${cnt} 条诊断"
+		continue
+	fi
+	# 第 4 条：不得出现 E9xxx——那是 diag.Lookup 没命中时的兜底值，
+	# 意味着某条消息没有登记码（R-SER-290）。
+	if printf '%s' "$out" | grep -q 'E9xxx'; then
+		fail=$((fail + 1))
+		echo "兜底码：$(basename "$f") 输出了 E9xxx（消息未登记码）"
 		continue
 	fi
 	dup=$(printf '%s' "$out" | grep -o ': E[0-9]\{4\} ' | sort | uniq -d | tr '\n' ' ')
@@ -61,5 +69,5 @@ else
 fi
 
 echo "——"
-echo "diagq：${pass}/${total} OK，失败 ${fail}（单文件诊断 ≤2 条 / 无重码 / R-SER-86 定点回归）"
+echo "diagq：${pass}/${total} OK，失败 ${fail}（单文件诊断 ≤2 条 / 无重码 / 无 E9xxx 兜底码 / R-SER-86 定点回归）"
 [ "$fail" -eq 0 ]

@@ -23,8 +23,9 @@ func init() {
 	// 带标签类型的运行时构造（§1.8.2.2）：lower 把 可选/联合/成败 的构造降成
 	// 这些 rt_ 调用，函数体里的校验会把它当成用户写的名字，必须登记成内置
 	for _, w := range []string{
-		"rt_opt_make", "rt_opt_make_f", "rt_opt_tag", "rt_opt_val",
-		"rt_opt_val_f", "rt_opt_checked_val", "rt_opt_checked_val_f",
+		"rt_opt_make", "rt_opt_make_f", "rt_opt_make_s", "rt_opt_tag", "rt_opt_val",
+		"rt_opt_val_f", "rt_opt_val_s", "rt_opt_checked_val", "rt_opt_checked_val_f",
+		"rt_opt_checked_val_s",
 	} {
 		内置集[w] = true
 	}
@@ -84,6 +85,23 @@ func Validate(n *Node) []Error {
 			}
 		}
 	}
+	// 例段（`example`）与顶层 `expect` 的表达式里可以出现函数调用与记录构造，
+	// 所以作用域必须是「全局 + 函数名 + 类型名」三合一。以前只给 全局名，
+	// 于是 `例：结果记为加倍【5】。` 报「名字未定义：jia_u500d」，
+	// 而同一句写在规则段里却没事（校验函数体时这三张表都合了）（R-SER-349）。
+	例段作用域 := func() map[string]bool {
+		m := map[string]bool{}
+		for k := range 全局名 {
+			m[k] = true
+		}
+		for k := range 函数名 {
+			m[k] = true
+		}
+		for k := range 类型名 {
+			m[k] = true
+		}
+		return m
+	}
 	// 顶层重名（函数与类型共享同一命名空间）
 	已见 := map[string]bool{}
 	for _, 子 := range n.List[2:] {
@@ -106,7 +124,7 @@ func Validate(n *Node) []Error {
 		case "expect":
 			// 例段的期望值（§1.6.6）：emit 层拿来比对，SIR 层只校验表达式
 			if len(子.List) >= 3 {
-				错误 = append(错误, 校验表达式(子.List[2], 拷贝布尔(全局名))...)
+				错误 = append(错误, 校验表达式(子.List[2], 例段作用域())...)
 			}
 		case "output":
 			// `输出：` 段的名字清单，只为 emit 层的例段断言服务（§1.6.6）
@@ -137,7 +155,7 @@ func Validate(n *Node) []Error {
 		case "version", "profile", "name":
 		case "example":
 			if 体 := 子.At(1); 体 != nil && 体.Head() == "body" {
-				错误 = append(错误, 校验体(体, 拷贝布尔(全局名), 类型名)...)
+				错误 = append(错误, 校验体(体, 例段作用域(), 类型名)...)
 			}
 		default:
 			错误 = append(错误, Error{Line: 位置行(子), Message: fmt.Sprintf("未知顶层子句「%s」（§2.3 只允许 type/const/func/generic）", 子.Head())})
