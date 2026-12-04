@@ -10,18 +10,24 @@ import (
 
 const rust运行时代码 = `use std::process::exit;
 
-#[derive(Clone, Default, Copy)]
-pub struct SOpt { pub tag: i64, pub val: i64, pub f: f64 }
+#[derive(Clone, Default)]
+pub struct SOpt { pub tag: i64, pub val: i64, pub f: f64, pub s: String }
 
-pub fn rt_opt_make(tag: i64, v: i64) -> SOpt { SOpt { tag, val: v, f: 0.0 } }
-pub fn rt_opt_tag(o: SOpt) -> i64 { o.tag }
-pub fn rt_opt_val(o: SOpt) -> i64 { o.val }
-pub fn rt_opt_checked_val(o: SOpt, expect: i64) -> i64 {
-    if o.tag != expect { rt_panic("联合成员不匹配") }
+pub fn rt_opt_make(tag: i64, v: i64) -> SOpt { SOpt { tag, val: v, f: 0.0, s: String::new() } }
+pub fn rt_opt_tag(o: &SOpt) -> i64 { o.tag }
+pub fn rt_opt_val(o: &SOpt) -> i64 { o.val }
+pub fn rt_opt_checked_val(o: &SOpt, expect: i64) -> i64 {
+    if o.tag != expect { rt_raise("联合成员不匹配"); return 0 }   // 可被「尝试：」捕获（§1.13）
     o.val
 }
-pub fn rt_opt_make_f(tag: i64, v: f64) -> SOpt { SOpt { tag, val: 0, f: v } }
-pub fn rt_opt_val_f(o: SOpt) -> f64 { o.f }
+pub fn rt_opt_make_f(tag: i64, v: f64) -> SOpt { SOpt { tag, val: 0, f: v, s: String::new() } }
+pub fn rt_opt_make_s(tag: i64, v: String) -> SOpt { SOpt { tag, val: 0, f: 0.0, s: v } }
+pub fn rt_opt_val_s(o: &SOpt) -> String { o.s.clone() }
+pub fn rt_opt_checked_val_s(o: &SOpt, expect: i64) -> String {
+    if o.tag != expect { rt_raise("联合成员不匹配"); return String::new() }
+    o.s.clone()
+}
+pub fn rt_opt_val_f(o: &SOpt) -> f64 { o.f }
 
 // 通道（§1.11.5）：有界队列，满/空都阻塞；容量 0 是同步通道。
 // 放在 Mutex 里而不是用 std::sync::mpsc：Env 要能 derive(Default)，
@@ -89,7 +95,7 @@ impl SericaChan {
     }
 }
 pub fn rt_opt_checked_val_f(o: SOpt, expect: i64) -> f64 {
-    if o.tag != expect { rt_panic("联合成员不匹配") }
+    if o.tag != expect { rt_raise("联合成员不匹配"); return 0.0 }   // 可被「尝试：」捕获（§1.13）
     o.f
 }
 
@@ -657,6 +663,9 @@ func (r *渲染) 发主程序Rust() {
 				名 := st.List[1].Atom
 				值, _ := 例值Rust(r.程, st.List[2])
 				if 值 == "" {
+					// 同 C：解析不了就显式失败，不要静默丢掉断言（R-SER-349）
+					r.行("rt_raise(\"例段期望值的写法本目标暂不支持（§1.6.6）：期望值只支持字面量、构造、列表字面量\");")
+					r.行("rt_err_fatal();")
 					continue
 				}
 				期望 = append(期望, 名)
@@ -669,7 +678,7 @@ func (r *渲染) 发主程序Rust() {
 			名 := st.List[1].Atom
 			t := 类型串(st.List[2])
 			名表[名] = t
-			r.发例值Rust(t, 名, st.List[3])
+			r.发例值Rust在(t, 名, st.List[3], r.是全局名(名))
 		}
 		var 实参 []string
 		for _, 参 := range p.规则.参数 {
@@ -743,11 +752,29 @@ func (r *渲染) 发主程序Rust() {
 }
 
 func (r *渲染) 发例值Rust(t, 名 string, n *sir.Node) {
+	r.发例值Rust在(t, 名, n, false)
+}
+
+// 发例值Rust在 是 发例值Rust 的本体。只赋值=true 时写 `env.名`——
+// `设定：`/`输出：` 声明的名字在 Rust 里是 env 结构体字段，例段里再
+// `let mut jia` 会建同名局部，而 rule 读 `env.jia`，于是拿到 0（R-SER-348）。
+func (r *渲染) 发例值Rust在(t, 名 string, n *sir.Node, 只赋值 bool) {
 	rt := rustType(t)
+	赋值 := func(值 string) string {
+		if 只赋值 {
+			return fmt.Sprintf("env.%s = %s;", 名, 值)
+		}
+		return fmt.Sprintf("let mut %s: %s = %s;", 名, rt, 值)
+	}
 	// 同 C：记录构造里的列表字面量字段要在结构体建好之后逐个 push（R-SER-210）
 	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "call" && 有列表字面量字段(n) {
 		if _, 是记录 := r.程.记录[n.List[1].Atom]; 是记录 {
-			r.行(fmt.Sprintf("let mut %s: %s = %s::default();", 名, rt, rt))
+			前缀 := ""
+			if 只赋值 {
+				前缀 = "env." // 全局记录：字段赋值也走 env 字段
+			} else {
+				r.行(fmt.Sprintf("let mut %s: %s = %s::default();", 名, rt, rt))
+			}
 			for _, 参 := range n.List[2:] {
 				if len(参.List) < 3 || 参.List[0].Atom != "labeled" {
 					continue
@@ -755,10 +782,10 @@ func (r *渲染) 发例值Rust(t, 名 string, n *sir.Node) {
 				字段 := 参.List[1].Atom
 				子 := 参.List[len(参.List)-1]
 				if 子 != nil && len(子.List) >= 1 && 子.List[0].Atom == "list-literal" {
-					r.行(fmt.Sprintf("%s.%s = rt_new_list();", 名, 字段))
+					r.行(fmt.Sprintf("%s%s.%s = rt_new_list();", 前缀, 名, 字段))
 					for _, e := range 子.List[1:] {
 						v, _ := 例值Rust(r.程, e)
-						r.行(fmt.Sprintf("rt_push(&mut %s.%s, %s);", 名, 字段, v))
+						r.行(fmt.Sprintf("rt_push(&mut %s%s.%s, %s);", 前缀, 名, 字段, v))
 					}
 					continue
 				}
@@ -766,28 +793,32 @@ func (r *渲染) 发例值Rust(t, 名 string, n *sir.Node) {
 				if v == "" {
 					v = "0"
 				}
-				r.行(fmt.Sprintf("%s.%s = %s;", 名, 字段, v))
+				r.行(fmt.Sprintf("%s%s.%s = %s;", 前缀, 名, 字段, v))
 			}
 			return
 		}
 	}
 	if 值, ok := 例值Rust(r.程, n); ok {
-		if rt == "LList" && strings.HasPrefix(值, "LList::of") {
+		if rt == "LList" && strings.HasPrefix(值, "LList::of") && !只赋值 {
 			r.行(fmt.Sprintf("let mut %s = %s;", 名, 值))
 			return
 		}
-		r.行(fmt.Sprintf("let mut %s: %s = %s;", 名, rt, 值))
+		r.行(赋值(值))
 		return
 	}
 	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "list-literal" {
-		r.行(fmt.Sprintf("let mut %s = LList::new();", 名))
+		if 只赋值 {
+			r.行(fmt.Sprintf("env.%s = LList::new();", 名))
+		} else {
+			r.行(fmt.Sprintf("let mut %s = LList::new();", 名))
+		}
 		for _, e := range n.List[1:] {
 			v, _ := 例值Rust(r.程, e)
 			r.行(fmt.Sprintf("rt_push(&mut %s, %s);", 名, v))
 		}
 		return
 	}
-	r.行(fmt.Sprintf("let mut %s: %s = %s;", 名, rt, 零字面("rust", t)))
+	r.行(赋值(零字面("rust", t)))
 }
 
 // 例值Rust 生成 Rust 表达式；字符串字面量转 String。

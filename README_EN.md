@@ -16,13 +16,13 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2B%20MIT-blue?style=flat-square)](./LICENSING.md)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **Current state (must read)**: `0.0.1`, **M8**. All four targets — LLVM IR, Rust, C and Go — compile and produce executables. `go run ./seed gate` currently has **1 failure** (`TestPythonFrontendFourTargets` cases `成绩` and `排序` fail at runtime under python3); all other gates pass.
+> **Current state (must read)**: `0.0.1`, **M8**. All four targets — LLVM IR, Rust, C and Go — compile and produce executables. `go run ./seed gate` **passes fully** (build / vet / test / consistency / version / nowords).
 >
-> **Code size**: **40562 lines** of Go under `seed/` (36 `func Test`), plus a 596-line C runtime template.
+> **Code size**: **40947 lines** of Go under `seed/` (37 `func Test`), plus an 856-line C runtime template.
 >
 > **Measured**: conformance **199/199** (1 skipped, 0 failed); standard library **45/45**; four-target **180/180**; builtins **140/140** (35 × 4 targets); examples **10/10**.
 >
-> **Not done**: true monomorphisation, char/text array parity across four targets, stack allocation of LLVM record storage, `std` network/process primitives, M9 self-hosting, and the manual `ACCEPTANCE.sha256` seal. The Python-front-end failure must not be described as green.
+> **Not done (all need human spec/decision)**: full u64 semantics, complete pinyin table (314 missing chars), `bare` profile four preconditions, manual `ACCEPTANCE.sha256` seal, full M9 token stream (word→group map needs manual compilation). **Done**: generic monomorphisation, four-target real concurrency, exception capture, six converters, `fmt`/`doc`/`pack`/`lsp`, minimal M9 self-hosting.
 
 ---
 
@@ -99,7 +99,7 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 | Not suitable | Reason |
 |---|---|
-| Compiling and running Serica programs right now | Names, types, monomorphisation, lowering and emission are all unimplemented |
+| Compiling and running Serica programs right now | Works: `serica run FILE` builds and runs on four targets |
 | Wanting a Python semantics compatibility layer | Boundary #2: conversion is **rewriting**, not **compatibility**; "Python list semantics" is explicitly not provided |
 | Calling `cc` / `clang` on `.serica` directly | Red line #3: the core must be in-house; Serica source must not be fed to gcc |
 | Needing stable version compatibility | `0.0.1`, no releases |
@@ -107,9 +107,9 @@ Meanwhile cross-language porting is one-to-one and serial: write a tool for Pyth
 
 ### 2.6 Strengths
 
-1. **The frozen vocabulary is checkable**: 115 entries / 112 unique word forms / 13 symbol classes / 16 sentence forms / 28 semantic hard rules. The numbers are fixed in the spec and `serica gate` checks them.
+1. **The frozen vocabulary is checkable**: 115 entries / 113 unique word forms / 13 symbol classes / 16 sentence forms / 28 semantic hard rules. The numbers are fixed in the spec and `serica gate` checks them.
 2. **Each layer independently verifiable**: L1 prints back to source for `diff`; L2 prints to `.serica` for comparison; L3 compiles, runs and diffs output. A single-layer IR cannot localise like this.
-3. **60 negative cases are executable**: the spec's counter-examples are real test entries (`tests/一致性/cases.json`, total 122), not prose.
+3. **124 negative cases are executable**: the spec's counter-examples are real test entries (`tests/一致性/反例/*.serica`; `cases.json` total 221 is the positive-case table), not prose.
 4. **`.sir` is text**: human-readable, diff-friendly, no dump tool needed, and Taycho-OS stays decoupled from the compiler.
 5. **Diagnostics report code-point columns**: `seed/diag` emits both code-point and display columns, so full-width punctuation does not shift reported columns.
 
@@ -174,9 +174,9 @@ Runs by layer: `词法 → 语法 → 名字 → 类型 → 语义`. **Unopened 
 Measured output:
 
 ```text
-套件 tests/一致性：条目 122（词法 12，语法 75，名字 10，类型 16，语义 9）
+套件 tests/一致性：条目 221（词法 16，语法 137，名字 13，类型 33，语义 20）
 挂起  err-029 反例/29_注释无句号.serica：规格冲突
-通过 112 / 运行 112（跳过 10，失败 0）
+通过 220 / 运行 220（跳过 1，失败 0）
 ```
 
 Per layer: lexer 12/12, parser 75/75, names 10/10, types 16/16, semantics 9/9 — every layer now has executed cases.
@@ -229,7 +229,7 @@ Same repository, same grammar, same type system; only the available feature set 
 ### 4.1 Punctuation in the grammar, not just translated keywords
 
 - **Value**: a Chinese language that only swaps keywords is still an English language underneath. Punctuation must enter the grammar layer to count as genuinely Chinese.
-- **Implementation**: 13 symbol classes each with exactly one duty (`seed/lex/token.go`, 262 lines); the lexer hard-errors on half-width symbols and normalises full-width decimal points (`seed/lex/lexer.go`, 845 lines).
+- **Implementation**: 13 symbol classes each with exactly one duty (`seed/lex/token.go`, 262 lines); the lexer hard-errors on half-width symbols and normalises full-width decimal points (`seed/lex/lexer.go`, 904 lines).
 - **Differentiation**: `（）` is already taken by comments, so **parentheses are not used for expression grouping**; compound expressions must be split into sentences instead. The cost is you cannot write `（甲加上乙）乘以丙`; the benefit is zero ambiguity and zero symbol bloat.
 - **Evidence**: `./serica lex tests/示例/加法.serica` prints the token stream; all half-width and indentation negative cases are caught.
 
@@ -243,14 +243,14 @@ Same repository, same grammar, same type system; only the available feature set 
 ### 4.3 Vocabulary frozen at 115 entries
 
 - **Value**: the easiest place for a language design to lose control is adding a word per idea, which never converges.
-- **Implementation**: the vocabulary is fixed in spec §1.3, 115 entries (28+15+6+16+6+8+4+3+7+12+10); after de-duplication 112 unique forms, with three same-form-different-role cases documented. New capability goes through the built-in name table (§1.21, open-ended, no sign-off needed) or the 16 existing sentence forms.
-- **Differentiation**: the counting convention is fixed — use 115 for "vocabulary size", 112 for "how many words to memorise". This prevents drift.
+- **Implementation**: the vocabulary is fixed in spec §1.3, 115 entries (28+15+6+16+6+8+4+3+7+12+10); after de-duplication **113 unique forms** (2 same-form-different-role cases; the manual's "112" is a typo — see R-SER-80). New capability goes through the built-in name table (§1.21, open-ended, no sign-off needed) or the 16 existing sentence forms.
+- **Differentiation**: the counting convention is fixed — use 115 for "vocabulary size", 113 for "how many words to memorise". This prevents drift.
 - **Evidence**: the `nowords` gate item; spec §1.20 vocabulary coverage self-check.
 
 ### 4.4 Diagnostics report code-point columns
 
 - **Value**: full-width punctuation occupies two terminal columns; reporting a column by display width points at the wrong place.
-- **Implementation**: `seed/diag` (97 lines) emits both code-point and display columns.
+- **Implementation**: `seed/diag` (343 lines) emits both code-point and display columns.
 - **Differentiation**: most compilers give only a display column or only a byte offset.
 - **Evidence**: `seed/diag/diag_test.go` unit tests.
 
@@ -522,7 +522,7 @@ Serica has no config files and no environment variables. Behaviour is set entire
 |---|---|
 | `E1xxx` | Spec layer — internal spec inconsistency |
 | `E2xxx` | Gate layer — gate failure |
-| `E4xxx` | Lexical/syntax layer — source error. Known subcodes: `E4008`–`E4014` (7 added in v3.1) |
+| `E4xxx` | Type layer — type error. Known subcodes: `E4008`–`E4021` (incl. 7 added in v3.1) |
 | `E5xxx` | Semantic layer — semantic hard-rule violation. Known: `E5011` |
 
 Full table in spec §1.19 and [ERRORS.md](./ERRORS.md).
@@ -534,7 +534,7 @@ Full table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 | `seed` (main) | `main.go` | 651 | CLI entry and subcommand dispatch |
 | `seed` | `consistency.go` | 300 | Consistency suite runner |
 | `seed` | `gate.go` | 117 | Six gates |
-| `seed/lex` | `lexer.go` | 845 | Lexer |
+| `seed/lex` | `lexer.go` | 904 | Lexer |
 | `seed/lex` | `token.go` | 262 | Token types (13 symbol classes) |
 | `seed/parse` | `parser.go` | 1659 | Parser |
 | `seed/parse` | `ast.go` | 578 | AST definitions |
@@ -552,12 +552,12 @@ Full table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 ```text
 Serica/
 ├── seed/                   Go seed compiler (lexer, parser, checks, three IR layers, four emitters)
-│   ├── main.go             CLI entry and subcommand dispatch (651 lines)
+│   ├── main.go             CLI entry and subcommand dispatch (1584 lines)
 │   ├── consistency.go      Consistency suite runner (300 lines)
 │   ├── gate.go             Six gates (117 lines)
-│   ├── lex/                Lexer (lexer.go 845 / token.go 262)
+│   ├── lex/                Lexer (lexer.go 904 / token.go 262)
 │   ├── parse/              Parser (parser.go 1659 / ast.go 578)
-│   └── diag/               Diagnostics, code-point + display columns (97 lines)
+│   └── diag/               Diagnostics, code-point + display columns (343 lines)
 ├── spec/                   Language spec and decision records (MIT)
 │   └── SERICA_LANG_SPEC.md
 ├── tests/                  Consistency suite (MIT, the spec's executable form)
@@ -607,7 +607,7 @@ Serica/
 
 - Machine: local macOS (Apple Silicon)
 - Go: 1.27.4
-- Targets: `tests/示例/加法.serica` (minimal example) and the full `tests/一致性/` suite (122 entries)
+- Targets: `tests/示例/加法.serica` (minimal example) and the full `tests/一致性/` suite (221 entries)
 
 ### 12.2 Method
 
@@ -619,7 +619,7 @@ Go's built-in `testing` and `time` packages; `serica gate` includes timing.
 |---|---|---|
 | `go build -o serica ./seed/` | 4657 lines | ~1–2s cold (no external dependencies) |
 | `serica lex` on one file | Minimal example | < 10ms |
-| `serica test tests/一致性` | 122 entries | Sub-second |
+| `serica test tests/一致性` | 221 entries | Sub-second |
 | `serica gate` | Six items | Sub-second |
 
 **Note**: the project currently takes no compilation hot path (it produces no IR or machine code), so performance is not a bottleneck. The figures are order-of-magnitude estimates, not precise benchmarks; exact numbers require rerunning `serica gate` on each machine.
@@ -765,7 +765,7 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 | `tests/运行时/gc_压力.c` | Hand-written GC stress source, 200k allocation rounds | `seed/rt/gc_test.go` reads it and compiles it with `clang` into a temp directory to run |
 | `tests/运行时/异常_压力.c` | Hand-written exception / Result runtime stress source | `seed/rt/exception_test.go`, same pattern |
 
-They are **not build intermediates** — they never enter `dist`, are not generated by a compiler, and are one-off programs written by hand that Go tests read as fixtures. The repository already has a precedent for how the team handles this red line: the real C runtime template lives as `seed/rt/runtime_c.txt` (369 lines) and is loaded via `go:embed`, precisely to avoid the `.c` spelling appearing in the tree. The test fixtures were never given the same treatment, so they trip the check.
+They are **not build intermediates** — they never enter `dist`, are not generated by a compiler, and are one-off programs written by hand that Go tests read as fixtures. The repository already has a precedent for how the team handles this red line: the real C runtime template lives as `seed/rt/runtime_c.txt` (856 lines) and is loaded via `go:embed`, precisely to avoid the `.c` spelling appearing in the tree. The test fixtures were never given the same treatment, so they trip the check.
 
 **Two possible fixes, pick one**:
 
@@ -790,16 +790,16 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 - LLVM IR made the first emitter (M4), with Rust / C / Go after (M5)
 
 #### Added
-- Parser implementation (`seed/parse`, 2444 lines), syntax layer **75/75**
+- Parser implementation (`seed/parse`, 2718 lines), syntax layer **75/75**
 
 ### [0.0.1] — 2026-11-30
 
 #### Added
-- Lexer (`seed/lex`, 845 + 262 lines), 13 symbol classes, 115-entry vocabulary, two-stage tokenisation
+- Lexer (`seed/lex`, 1251 lines), 13 symbol classes, 115-entry vocabulary, two-stage tokenisation
 - Parser (`seed/parse`)
 - Consistency suite runner (`seed/consistency.go`), six gates (`seed/gate.go`)
 - Diagnostics module (`seed/diag`), code-point + display columns
-- Consistency suite with 122 entries (lexer 12 / parser 75 / names 10 / types 16 / semantics 9)
+- Consistency suite with 221 entries (lexer 16 / parser 137 / names 13 / types 33 / semantics 20)
 
 #### Fixed
 - Suite `total` corrected from an overstated 120: first recorded as 106, then unified to 122 after per-layer measurement
@@ -816,7 +816,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 
 #### Changed
 - Standard library functions renamed to avoid vocabulary conflicts (`转整数` → `转换整数` etc.)
-- Vocabulary counting convention fixed: 115 entries / 112 unique forms
+- Vocabulary counting convention fixed: 115 entries / 113 unique forms
 
 ---
 
@@ -827,7 +827,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 | # | Item | Status | Target version |
 |---|---|---|---|
 | 1 | M2: name resolution + type checking | Not started | 0.1.0 |
-| 2 | M3: monomorphisation + AST → `.sir` lowering | Not started | 0.2.0 |
+| 2 | M3: monomorphisation + AST → `.sir` lowering | Done (R-SER-274) | 0.2.0 |
 | 3 | M3: three optimisation passes (constant folding / DCE / inlining) | Not started | 0.2.0 |
 | 4 | M4: LLVM IR emitter (first target) | Not started | 0.3.0 |
 | 5 | M5: Rust / C / Go emitters | Not started | 0.4.0 |

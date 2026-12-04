@@ -37,7 +37,7 @@ Rust 的 `a[i]` 是 0 基、Serica 是 1 基（§8.4），转换时下标会补 
 
 | 构造 | 原因 |
 | --- | --- |
-| 闭包 `|x| …` | Serica 没有匿名函数 |
+| 闭包 `\|x\| …` | Serica 没有匿名函数 |
 | `if let`、`match` 表达式 | Serica 用 `匹配：` 段表达，不是表达式（`match` 报带行号的 UNSUPPORTED） |
 | 切片 `&v[..]`、`v.push` 之外的方法 | `Vec` 本身与 `vec![…]` 字面量已支持（第 83 轮）：`Vec<T>` → `列表〈T〉`，`vec![a,b]` → `列表【a、b】`（R-SER-213） |
 | tuple struct `struct S(i64)` | 不是花括号体，无记录字段可映射 |

@@ -17,7 +17,7 @@ var 拼音表 = map[rune]string{
 	'令': "ling", '牌': "pai", '一': "yi", '二': "er", '三': "san", '四': "si",
 	'五': "wu", '六': "liu", '七': "qi", '八': "ba", '九': "jiu", '十': "shi",
 	'累': "lei", '序': "xu", '号': "hao", '找': "zhao", '位': "wei", '置': "zhi",
-	'文': "wen", '本': "ben", '原': "yuan", '理': "li", '处': "chu", '斐': "fei",
+	'外': "wai", '文': "wen", '本': "ben", '原': "yuan", '理': "li", '处': "chu", '斐': "fei",
 	'波': "bo", '那': "na", '契': "qi", '栈': "zhan", '元': "yuan", '素': "su",
 	'入': "ru", '出': "chu", '顶': "ding", '层': "ceng", '主': "zhu", '调': "diao",
 	'用': "yong", '返': "fan", '回': "hui", '值': "zhi", '变': "bian", '量': "liang",

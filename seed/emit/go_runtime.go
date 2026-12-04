@@ -27,6 +27,7 @@ type SOpt struct {
 	tag int64
 	val int64
 	f   float64 // 小数载荷槽；整数载荷只用 val
+	s   string  // 文本载荷槽：带文本错误信息的成败走这里（手册 1.8.2 的除数为 0 例子）
 }
 
 func rt_opt_make(tag int64, v int64) SOpt { return SOpt{tag: tag, val: v} }
@@ -35,15 +36,21 @@ func rt_opt_val(o SOpt) int64             { return o.val }
 
 // rt_opt_checked_val 读未激活成员 → 运行时抛「联合成员不匹配」（§1.8.2.2 规则 5）
 func rt_opt_checked_val(o SOpt, expect int64) int64 {
-	if o.tag != expect { rt_panic("联合成员不匹配") }
+	if o.tag != expect { rt_raise("联合成员不匹配"); return 0 }   // 走错误标志，可被「尝试：」捕获（§1.13）
 	return o.val
 }
 
 // 小数载荷另开一格：i64 槽装 float64 会截断（§1.8.2.2 联合成员可声明不同类型）
 func rt_opt_make_f(tag int64, v float64) SOpt { return SOpt{tag: tag, f: v} }
+func rt_opt_make_s(tag int64, v string) SOpt   { return SOpt{tag: tag, s: v} }
+func rt_opt_val_s(o SOpt) string               { return o.s }
+func rt_opt_checked_val_s(o SOpt, expect int64) string {
+	if o.tag != expect { rt_raise("联合成员不匹配"); return "" }
+	return o.s
+}
 func rt_opt_val_f(o SOpt) float64             { return o.f }
 func rt_opt_checked_val_f(o SOpt, expect int64) float64 {
-	if o.tag != expect { rt_panic("联合成员不匹配") }
+	if o.tag != expect { rt_raise("联合成员不匹配"); return 0 }   // 走错误标志，可被「尝试：」捕获（§1.13）
 	return o.f
 }
 

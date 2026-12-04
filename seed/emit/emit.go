@@ -71,6 +71,12 @@ type 上下文 struct {
 	环境  map[string]string // 单态化环境：类型参数 → 实际类型串
 	模   *模块
 	函   *函数
+	// 返回型 是**当前正在发出的函数**的 LLVM 返回类型。
+	// 不能拿 c.llr(c.函.结果) 顶替：`发主函数` 为了拿到 rule 的参数表，
+	// 把 c.函 设成了 rule，但此刻发的是 @main（返回 i32），
+	// 于是 throw/调用错误检查生成 `ret i64 0`，clang 报
+	// `value doesn't match function result type 'i32'`（R-SER-349）。
+	返回型 string
 	出   strings.Builder
 	入口  []string
 	变量  map[string]*变量
@@ -498,7 +504,7 @@ func sortStrings(s []string) {
 func (m *模块) 头() {
 	m.b.WriteString("; Serica 编译器生成的 LLVM IR\n")
 	m.b.WriteString("source_filename = \"serica\"\n\n")
-	m.b.WriteString("%SOpt = type { i64, i64, double }\n\n")
+	m.b.WriteString("%SOpt = type { i64, i64, double, i8* }\n\n")
 	m.b.WriteString("declare i32 @printf(i8*, ...)\n")
 	m.b.WriteString("declare i32 @pthread_create(i8*, i8*, i8*, i8*)\n")
 	// 通道（§1.11.5）：运行时里是 SericaChan*，IR 里一律当不透明指针
@@ -732,9 +738,18 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	// 本身就是文本（`输出：文本化【甲】连接「尾巴」。`）。签名一旦写错，body 里
 	// 无论怎么转都会得到 `ret i8* %t` 配 `define i64` 的错误，所以先按实际返回
 	// 表达式把类型定下来（R-SER-160）。
-	if f.结果 != "Text" {
+	// 返回类型本身是类型参数时不能靠探测改写：探测走的是未实例化的环境，
+	// 会把「甲型」误判成 Text，进而让 llr 得到 i8* 而实值是 i64（R-SER-265）。
+	if f.结果 != "Text" && !f.类型参数[f.结果] {
 		if 返 := 找返回值(f.体); 返 != nil {
 			探 := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}}
+			// 探测上下文必须先把形参登记进去，否则 `返回 乙加上1` 里的 `乙`
+			// 会落到 m.全局 上取到同名篇级全局的类型（跨篇合并后常见），
+			// 于是把整数函数的签名改成 i8*，body 却算 i64，
+			// 报 `'%t18' defined with type 'i64' but expected 'ptr'`（R-SER-341）。
+			for _, p := range f.参数 {
+				探.变量[p.名] = &变量{言: p.类型}
+			}
 			if 探.言类型(返) == "Text" {
 				f.结果 = "Text"
 			}
@@ -748,7 +763,7 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		参 = append(参, m.llr(p.类型, 环境)+" "+参名式)
 		参名 = append(参名, 参名式)
 	}
-	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry"}
+	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果}
 	c.写(fmt.Sprintf("define %s @%s(%s) {\n", 结果, 名, strings.Join(参, ", ")))
 	c.写("entry:\n")
 	// 调用栈帧（§1.12.1）：未捕获的抛出要打印文本 + 调用栈。
@@ -765,20 +780,23 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		c.入口 = append(c.入口, fmt.Sprintf("  store %s %s, %s* %s\n", m.llr(p.类型, 环境), 参名[i], m.llr(p.类型, 环境), 槽))
 		c.变量[p.名] = &变量{槽: 槽, 类型: m.llr(p.类型, 环境), 言: p.类型}
 	}
-	// 先扫描全部 let，把槽位一次性在入口分配（循环体里的 let 每轮复用同一槽位）
+	// 先扫描全部 let，把槽位一次性在入口分配（循环体里的 let 每轮复用同一槽位）。
+	// `系统：` 段的段体是篇级前置语句（§1.15），它的 let 也要在入口预分配，
+	// 所以两遍扫描都在写入口之前做完。
+	// 以前是「扫函数体 → 写入口 → 扫前置 → 再写一遍入口」，
+	// 而第一遍写完后没有清空 c.入口，于是参数 prologue 被生成两遍，
+	// LLVM 报 `multiple definition of local value named 'v0'`（R-SER-339）。
 	c.扫槽(f.体)
+	var 前置 *sir.Node
+	if 名 == "rule" && len(m.系统前置) > 0 {
+		前置 = &sir.Node{List: append([]*sir.Node{{Atom: "body"}}, m.系统前置...)}
+		c.扫槽(前置)
+	}
 	for _, 行 := range c.入口 {
 		c.写(行)
 	}
-	// `系统：` 段是篇级前置语句（§1.15）：在规则函数的最前面执行
-	if 名 == "rule" && len(m.系统前置) > 0 {
-		前置 := &sir.Node{List: append([]*sir.Node{{Atom: "body"}}, m.系统前置...)}
-		// 前置语句里的 let 也要在入口预分配槽位
-		c.扫槽(前置)
-		for _, 行 := range c.入口 {
-			c.写(行)
-		}
-		c.入口 = nil
+	c.入口 = nil
+	if 前置 != nil {
 		if err := c.发体(前置); err != nil {
 			return "", err
 		}
@@ -913,7 +931,10 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		if err != nil {
 			return err
 		}
-		目标 := c.llr(c.函.结果)
+		目标 := c.返回型
+		if 目标 == "" {
+			目标 = c.llr(c.函.结果)
+		}
 		// 规则段的结果类型是按「输出」段推断的，推断不出时会是 Int64；
 		// 但表达式本身可能已经是文本（ptr）。这时以实际值为准，否则会生成
 		// `ret i64 %t` 而 %t 是 ptr（clang: defined with type 'ptr' but expected 'i64'）。
@@ -959,7 +980,10 @@ func (c *上下文) 发语句(n *sir.Node) error {
 				// 本层有 `尝试` 段接住：直接跳到它的出错段
 				c.写(fmt.Sprintf("  br label %%%s\n", c.try栈[n-1].捕获))
 			} else {
-				目标 := c.llr(c.函.结果)
+				目标 := c.返回型
+				if 目标 == "" {
+					目标 = c.llr(c.函.结果)
+				}
 				if 目标 == "void" {
 					c.发返回("  ret void\n")
 				} else {
@@ -1251,7 +1275,10 @@ func (c *上下文) 异常检查() error {
 	if n := len(c.try栈); n > 0 {
 		c.写(fmt.Sprintf("  br label %%%s\n", c.try栈[n-1].捕获))
 	} else {
-		目标 := c.llr(c.函.结果)
+		目标 := c.返回型
+		if 目标 == "" {
+			目标 = c.llr(c.函.结果)
+		}
 		if 目标 == "void" {
 			c.发返回("  ret void\n")
 		} else {
@@ -1295,7 +1322,7 @@ func 零值LLVM(t string) string {
 	// 带标签类型（§1.8.2.2）是值型结构体 `%SOpt`：`ret %SOpt 0` 是非法 IR，
 	// 必须给全零聚合
 	if strings.HasPrefix(t, "%") {
-		return "{ i64 0, i64 0, double 0.0 }"
+		return "{ i64 0, i64 0, double 0.0, i8* null }"
 	}
 	// 数组类型 `[3 x i64]`：`ret [3 x i64] 0` 不是合法 IR，聚合要用 zeroinitializer
 	if strings.HasPrefix(t, "[") {
@@ -1622,6 +1649,17 @@ func (c *上下文) 发打印(n *sir.Node) error {
 		if c.言类型(参) == "Text" {
 			c.写(fmt.Sprintf("  call void @serica_text_print(i8* %s)\n", c.转(v, "i8*")))
 			c.写("  call i32 @putchar(i32 10)\n")
+		} else if c.言类型(参) == "Float64" {
+			// 小数必须按 double 打（`%g`），不能落到下面按整数 `%lld` 的兜底：
+			// printf 的 `%lld` 收 i64，而小数是 double，clang 直接报
+			// 「defined with type 'double' but expected 'i64'」。
+			// 格式与 C 运行时 `rt_print_f64`（`printf("%g\n")`）和 Rust（`{}`）对齐，
+			// 三个源码后端本来就是 `%g` 语义（R-SER-332）。
+			格式 := c.模.新串("%g\n")
+			指针 := fmt.Sprintf("%%f%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = getelementptr inbounds [4 x i8], [4 x i8]* %s, i64 0, i64 0\n", 指针, 格式))
+			c.写(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, double %s)\n", 指针, c.转(v, "double")))
 		} else if c.言类型(参) == "Bool" {
 			// 真假按「真/假」打印，与 Go/C/Rust 的 rt_print_bool 一致（R-SER-131）
 			指针 := func(内容 string) string {
@@ -2352,6 +2390,71 @@ func (c *上下文) 发短路(n *sir.Node, op string) (string, error) {
 }
 
 // 单态实例 按实参类型为 LLVM 侧的泛型登记一份实例（§1.13.3）。
+// 拆类型参数串 把 SIR 的类型串拆成 (基名, [参数…])。
+// SIR 里类型是 S 表达式：`(list jia_xing)`、`(dict Text jia_xing)`、裸名 `jia_xing`。
+// 早前版本按 `列表〈甲型〉` 这种显示名拆，永远拆不开（R-SER-268）。
+func 拆类型参数串(s string) (string, []string) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "(") {
+		return s, nil
+	}
+	if !strings.HasSuffix(s, ")") {
+		return s, nil
+	}
+	内 := strings.TrimSpace(s[1 : len(s)-1])
+	// 按空白切分，但括号内不切
+	部 := []string{}
+	深 := 0
+	起 := 0
+	r := []rune(内)
+	for k := 0; k < len(r); k++ {
+		switch r[k] {
+		case '(':
+			深++
+		case ')':
+			深--
+		case ' ', '\t':
+			if 深 == 0 {
+				部 = append(部, string(r[起:k]))
+				起 = k + 1
+			}
+		}
+	}
+	部 = append(部, string(r[起:]))
+	净 := []string{}
+	for _, x := range 部 {
+		if x = strings.TrimSpace(x); x != "" {
+			净 = append(净, x)
+		}
+	}
+	if len(净) == 0 {
+		return s, nil
+	}
+	return 净[0], 净[1:]
+}
+
+// 配型 按结构把形参类型串 `形` 与实参类型串 `实` 对齐，收集类型参数绑定。
+// 类型参数可能嵌在容器里（`(list jia_xing)`、`(dict Text jia_xing)`），
+// 必须递归配对，只查顶层会让环境全空（R-SER-266 / 268）。
+func 配型(形, 实 string, 类型参数 map[string]bool, 环境 map[string]string) {
+	形 = strings.TrimSpace(形)
+	实 = strings.TrimSpace(实)
+	if 类型参数[形] {
+		if _, ok := 环境[形]; !ok {
+			环境[形] = 实
+		}
+		return
+	}
+	形基, 形参 := 拆类型参数串(形)
+	实基, 实参 := 拆类型参数串(实)
+	if 形基 != 实基 || len(形参) == 0 || len(形参) != len(实参) {
+		return
+	}
+	for i := range 形参 {
+		配型(形参[i], 实参[i], 类型参数, 环境)
+	}
+}
+
 func (c *上下文) 单态实例(名 string, f *函数, 实参 []*sir.Node) (string, map[string]string, error) {
 	环境 := map[string]string{}
 	for i, 参 := range 实参 {
@@ -2359,14 +2462,13 @@ func (c *上下文) 单态实例(名 string, f *函数, 实参 []*sir.Node) (str
 			break
 		}
 		形 := f.参数[i].类型
-		if !f.类型参数[形] {
-			continue
-		}
 		实 := 替换类型(c.言类型(参), c.环境)
-		if f.类型参数[实] {
-			return "", nil, fmt.Errorf("E4020 泛型『%s』的类型参数「%s」在本处无法确定（实参类型仍是类型参数）", 名, 形)
+		配型(形, 实, f.类型参数, 环境)
+	}
+	for 参 := range f.类型参数 {
+		if v, ok := 环境[参]; ok && f.类型参数[v] {
+			return "", nil, fmt.Errorf("E4020 泛型『%s』的类型参数「%s」在本处无法确定（实参类型仍是类型参数）", 名, 参)
 		}
-		环境[形] = 实
 	}
 	键 := make([]string, 0, len(环境))
 	for 参 := range 环境 {
@@ -2692,7 +2794,7 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 	名 := n.List[1].Atom
 	实参 := n.List[2:]
 
-	// 内存内置按手册 §1.17 排在裸机目标之后实现：语法与语义都合法，
+	// 内存内置按手册 L1504「实现随 bare 推迟」排在裸机目标之后：语法与语义都合法，
 	// 但当前四个目标都不生成代码。明确报错，不许静默返回 0（§1.4.6 同款要求）
 	if 中文, ok := 内存内置[名]; ok {
 		return "", 未实现内存内置(中文)
@@ -2705,6 +2807,16 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 	case "rt_opt_make_f":
 		// 小数载荷走浮点槽（§1.8.2.2）
 		return c.发内置(实参, []string{"i64", "double"}, "@rt_opt_make_f", "%SOpt")
+	case "rt_opt_make_s":
+		// 文本载荷走 i8* 槽（§1.8.2 L1225 的「成败〈整数、文本〉」）
+		return c.发内置(实参, []string{"i64", "i8*"}, "@rt_opt_make_s", "%SOpt")
+	case "rt_opt_val_s":
+		return c.发一元内置(实参, "%SOpt", "@rt_opt_val_s", "i8*")
+	case "rt_opt_checked_val_s":
+		if len(实参) < 2 {
+			return "null", nil
+		}
+		return c.发内置(实参[:2], []string{"%SOpt", "i64"}, "@rt_opt_checked_val_s", "i8*")
 	case "rt_opt_val_f":
 		return c.发一元内置(实参, "%SOpt", "@rt_opt_val_f", "double")
 	case "rt_opt_checked_val_f":
@@ -3110,7 +3222,9 @@ func (m *模块) 发主函数() error {
 	if !ok {
 		return fmt.Errorf("模块里没有规则函数 rule")
 	}
-	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry"}
+	// 返回型 显式给 i32：c.函 指向 rule（要它的参数表），但此刻发的是 @main。
+	// 拿 c.llr(c.函.结果) 会得到 i64，异常/断言分支生成 `ret i64 0` 过不了 clang（R-SER-349）。
+	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: "i32"}
 	// §1.6.6 的例段断言：失败时往 fd 2 写一行并以 1 退出。
 	// 这个 define 必须排在 @main 之前，errno 分支里直接 call 它。
 	if m.有例段断言() {
@@ -3464,6 +3578,12 @@ func (m *模块) 发整数检查runtime() {
 	联合消息 := "运行时错误：联合成员不匹配\n"
 	m.b.WriteString(fmt.Sprintf("@.union_msg = private unnamed_addr constant [%d x i8] c\"%s\\00\"\n",
 		len([]byte(联合消息))+1, utf8转义(联合消息)))
+	// 交给 serica_raise 的必须是**裸消息**：它的内容会进 serica_err_buf，
+	// 也就是 `错误` 内置变量的值。「运行时错误：」前缀由 serica_err_fatal 在
+	// 输出时补，不该进 buf（R-SER-238）。
+	联合裸消息 := "联合成员不匹配"
+	m.b.WriteString(fmt.Sprintf("@.union_msg_bare = private unnamed_addr constant [%d x i8] c\"%s\\00\"\n",
+		len([]byte(联合裸消息))+1, utf8转义(联合裸消息)))
 	m.b.WriteString("declare void @exit(i32)\n")
 	m.b.WriteString("declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)\n")
 	m.b.WriteString("declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)\n")
@@ -3559,16 +3679,43 @@ ok:
 
 define %SOpt @rt_opt_make(i64 %tag, i64 %val) {
 entry:
-  %r0 = insertvalue %SOpt { i64 0, i64 0, double 0.0 }, i64 %tag, 0
+  %r0 = insertvalue %SOpt { i64 0, i64 0, double 0.0, i8* null }, i64 %tag, 0
   %r1 = insertvalue %SOpt %r0, i64 %val, 1
   ret %SOpt %r1
 }
 
 define %SOpt @rt_opt_make_f(i64 %tag, double %val) {
 entry:
-  %r0 = insertvalue %SOpt { i64 0, i64 0, double 0.0 }, i64 %tag, 0
+  %r0 = insertvalue %SOpt { i64 0, i64 0, double 0.0, i8* null }, i64 %tag, 0
   %r1 = insertvalue %SOpt %r0, double %val, 2
   ret %SOpt %r1
+}
+
+define %SOpt @rt_opt_make_s(i64 %tag, i8* %val) {
+entry:
+  %r0 = insertvalue %SOpt { i64 0, i64 0, double 0.0, i8* null }, i64 %tag, 0
+  %r1 = insertvalue %SOpt %r0, i8* %val, 3
+  ret %SOpt %r1
+}
+
+define i8* @rt_opt_val_s(%SOpt %s) {
+entry:
+  %v = extractvalue %SOpt %s, 3
+  ret i8* %v
+}
+
+define i8* @rt_opt_checked_val_s(%SOpt %s, i64 %expect) {
+entry:
+  %tg = extractvalue %SOpt %s, 0
+  %ok = icmp eq i64 %tg, %expect
+  br i1 %ok, label %hit, label %miss
+miss:
+  %u = call i8* @serica_text_from(i8* getelementptr inbounds ([` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8], [` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8]* @.union_msg_bare, i64 0, i64 0))
+  call void @serica_raise(i8* %u)
+  ret i8* null
+hit:
+  %v = extractvalue %SOpt %s, 3
+  ret i8* %v
 }
 
 define double @rt_opt_val_f(%SOpt %s) {
@@ -3583,9 +3730,9 @@ entry:
   %ok = icmp eq i64 %tg, %expect
   br i1 %ok, label %good_f, label %bad_f
 bad_f:
-  %p_f = call i64 @write(i32 2, i8* getelementptr inbounds ([` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))+1) + ` x i8], [` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))+1) + ` x i8]* @.union_msg, i64 0, i64 0), i64 ` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))) + `)
-  call void @exit(i32 1)
-  unreachable
+  %uf = call i8* @serica_text_from(i8* getelementptr inbounds ([` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8], [` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8]* @.union_msg_bare, i64 0, i64 0))
+  call void @serica_raise(i8* %uf)
+  ret double 0.0
 good_f:
   %v_f = extractvalue %SOpt %s, 2
   ret double %v_f
@@ -3609,9 +3756,9 @@ entry:
   %ok = icmp eq i64 %tg, %expect
   br i1 %ok, label %good, label %bad
 bad:
-  %p = call i64 @write(i32 2, i8* getelementptr inbounds ([` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))+1) + ` x i8], [` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))+1) + ` x i8]* @.union_msg, i64 0, i64 0), i64 ` + fmt.Sprint(len([]byte("运行时错误：联合成员不匹配\n"))) + `)
-  call void @exit(i32 1)
-  unreachable
+  %u = call i8* @serica_text_from(i8* getelementptr inbounds ([` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8], [` + fmt.Sprint(len([]byte("联合成员不匹配"))+1) + ` x i8]* @.union_msg_bare, i64 0, i64 0))
+  call void @serica_raise(i8* %u)
+  ret i64 0
 good:
   %v = extractvalue %SOpt %s, 1
   ret i64 %v

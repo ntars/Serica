@@ -30,38 +30,41 @@ func printUsage() {
 
 命令：
   lex   <文件>              输出 token 流
-  check <文件>              词法 + 语法 + 名字 + 类型
-  ir    <文件>              输出 IR 文本
-  build <文件> -o <产物> --target <目标> [-O0|-O1|-O2] [--检查泄漏]
+  check <文件>              词法 + 语法 + 名字 + 类型 + 语义
+  ast   <文件>              输出可读 AST（手册 T-M1-04）
+  ir    <文件>              输出三层 IR（见 --layer）
+  sir   <文件>              输出 .sir 模块树
+  arc   <文件>              输出 ARC 插入后的 IR
+  build <文件> -o <产物> --target <目标> [-O0|-O1|-O2] [--检查泄漏] [--无异常]
   run   <文件> [--参数 …]   编译并运行
+  convert <文件>            转换器（见 scripts/acceptance/converter*.sh）
   fmt   <文件> [--check]    格式化（§1.2.1：3.14 → 3．14）
   doc   <文件>              生成 Markdown 文档 [-o out.md]
-  test  <目录>              跑例段
-  pack  <目录>              打包
+  test  <目录>              跑例段 / 一致性套件
+  pack  <目录>              打包成 .spkg
   lsp                       语言服务（stdio）
   version [--check]         版本，--check 核对 VERSION 文件
   words [--count]           词表计数（判据 3，总 115）
   symbols [--count]         符号表计数（判据 4，13 类）
   gate                      五项门禁
   perf  <文件> [--轮数 N]   性能门禁（§9.6：词法50ms/语法100ms/类型200ms/全链1s/内存100MB）
+  acceptance [--seal]       验收台账（--seal 需 --确认）
 
 已实现的开关：
   --target <目标>   llvm-ir | go | c | rust（build 与 run 共用）
   --参数 …          run 传给程序的命令行参数
   --profile <档>    std | bare（bare 退出码 2）
-  --check           fmt/version 的核对模式（fmt 已实现）
+  --layer <层>      ir 的输出层（词法/语法/三地址）
+  -o, --output <路径>  产物路径；扩展名决定是否只导出源码（.ll/.go/.c/.rs）
+  --check           fmt/version 的核对模式
   --count           words/symbols 的计数模式
-  --检查泄漏        build/run 时在入口尾部打印未释放块报告（已实现，手册 §1.10.3）
-  perf <文件>       性能门禁四段耗时 + 内存峰值（手册 §9.6）
-  --无异常          build/run 时把「抛出」降级成「终止」、尝试段只留 body（已实现，§1.12.3）
+  --检查泄漏        build/run 时在入口尾部打印未释放块报告（§1.10.3）
+  --无异常          build/run 时把「抛出」降级成「终止」、尝试段只留 body（§1.12.3）
   --确认            acceptance --seal 的人工确认位
 
-手册规定的 CLI 命令实现状态：
-  lex / check / ir / build / run / fmt / doc / test 已实现
-  pack / lsp 尚未实现（手册 §7.3 排在 M7 之后）
-
-手册规定但本版未实现的开关（写进来只为对齐规格，传了不生效）：
-  --严格 / --启用自动内存 / --保留类型信息 / --诊断格式 / --目标（用 --target）
+手册提及但未给语义的开关（传了不生效，R-SER-312 已核实）：
+  --保留类型信息（手册 L1754/L1828 各提及一次，未定义行为）
+注：--严格 / --启用自动内存 / --诊断格式 / --目标 并非手册开关（R-SER-312 勘误）
 `)
 }
 
