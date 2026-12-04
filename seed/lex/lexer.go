@@ -676,6 +676,19 @@ func (l *Lexer) Tokenize() ([]Token, []Error) {
 			continue
 		}
 
+		// 4b. 孤立的右括号：`（…）` 是注释，`）` 只在注释内部才有意义。
+		// 落到这里说明没有对应的左括号——手册 §1.4.5 也说注释里不写右括号。
+		// 以前它会被当成普通标点，最后报成「缺少句号：实得「）」」，指不到根因（R-SER-354）。
+		if r == '）' {
+			l.errors = append(l.errors, Error{
+				Line:    l.line,
+				Column:  l.column,
+				Message: "右括号「）」没有对应的左括号：括号只用于注释，注释内也不写右括号，需要时拆成两句注释（§1.4.5）",
+			})
+			l.advance()
+			continue
+		}
+
 		// 5. 全角标点 → 对应符号 token
 		if tokType, ok := 全角标点[r]; ok {
 			l.tokens = append(l.tokens, Token{
