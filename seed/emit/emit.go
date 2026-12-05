@@ -77,6 +77,9 @@ type 上下文 struct {
 	// 于是 throw/调用错误检查生成 `ret i64 0`，clang 报
 	// `value doesn't match function result type 'i32'`（R-SER-349）。
 	返回型 string
+	// Serica类型 名字 → SIR 类型文本（如 `(ptr Int64)`）。
+	// `变量[名].言` 存的是 LLVM 类型（`i8*`），取不出指针元素（R-SER-360）。
+	Serica类型 map[string]string
 	出   strings.Builder
 	入口  []string
 	变量  map[string]*变量
@@ -631,7 +634,14 @@ func (m *模块) ll(t string) string {
 			case "opt", "result":
 				// 带标签类型用 struct { tag, val } 表示（§1.8.2.2 / R-SER-198）
 				return "%SOpt"
-			case "list", "ptr", "weak", "mut", "chan":
+			case "list", "ptr", "weak", "chan":
+				return "i8*"
+			case "mut":
+				// §1.15 易变〈T〉：值表示不变（volatile 体现在 load/store 的 flag 上），
+				// 不能当 `i8*`——那是把整数易变量打成指针（R-SER-365）。
+				if 内, ok := 单参型(t, "mut"); ok {
+					return m.ll(内)
+				}
 				return "i8*"
 			}
 		}
@@ -891,6 +901,24 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		return c.发set(n)
 	case "set-field":
 		return c.发setField(n)
+	case "setptr":
+		// §1.15 解引用写（R-SER-359）
+		if len(n.List) >= 3 {
+			址, e1 := c.发表达式(n.List[1])
+			if e1 != nil {
+				return e1
+			}
+			值, e2 := c.发表达式(n.List[2])
+			if e2 != nil {
+				return e2
+			}
+			素 := c.llr(c.言类型(n.List[1]))
+			if 素 == "" {
+				素 = "i64"
+			}
+			c.写(fmt.Sprintf("  store %s %s, %s* %s\n", 素, 值, 素, 址))
+		}
+		return nil
 	case "set-index":
 		return c.发setIndex(n)
 	case "index":
@@ -1088,6 +1116,16 @@ func (c *上下文) 发语句(n *sir.Node) error {
 			}
 		}
 		return nil
+	case "interrupt":
+		// §1.15.1 中断属于裸机硬件能力（R-SER-366）
+		return 未实现系统内置("中断")
+	case "fence":
+		// §1.15 全屏障（R-SER-364）
+		c.写("  fence seq_cst\n")
+		return nil
+	case "inline":
+		// §1.15 强制内联：目标语言各自的内联器负责，这里不加约束
+		return nil
 	case "inline-asm":
 		// §1.4.6：汇编段原样进产物，用 LLVM 的 asm sideeffect 调用承载
 		if len(n.List) >= 2 && n.List[1].Atom != "" {
@@ -1120,6 +1158,12 @@ func (c *上下文) 发let(n *sir.Node) error {
 		return nil
 	}
 	名 := n.List[1].Atom
+	if c.Serica类型 == nil {
+		c.Serica类型 = map[string]string{}
+	}
+	if 源 := 类型串(n.List[2]); 源 != "" {
+		c.Serica类型[名] = 源
+	}
 	v, err := c.发表达式(n.List[3])
 	if err != nil {
 		return err
@@ -1854,16 +1898,76 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 			return c.发表达式(n.List[len(n.List)-1])
 		}
 	case "address":
+		// §1.15 取数组元素的地址：`甲的第1项的地址` → GEP 到元素，再 bitcast 成 i8*
+		// （R-SER-362）。以前没有这个形态，一路落到末尾 `return "0"`。
+		if len(n.List) >= 2 && len(n.List[1].List) >= 3 && n.List[1].List[0].Atom == "index" {
+			项 := n.List[1]
+			聚, 元, _, ok := c.数组载入(项.List[1])
+			if ok {
+				基 := c.数组址(项.List[1])
+				索, err := c.发表达式(项.List[2])
+				if err != nil {
+					return "", err
+				}
+				索 = c.转子(索)
+				址 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = getelementptr %s, %s* %s, i64 0, i64 %s\n", 址, 聚, 聚, 基, 索))
+				值 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = bitcast %s* %s to i8*\n", 值, c.llr(元), 址))
+				return 值, nil
+			}
+		}
+		// §1.15 取地址：局部变量的槽本身就是指针；全局符号 `@g_名` 本身就是地址。
+		// 指针在 SSA 里统一用 i8*，所以这里要 bitcast，否则 `store i8* @g_jia`
+		// 会被 clang 拒（@g_jia 是 i64*，见 R-SER-360）。
 		if len(n.List) >= 2 {
 			if id := n.List[1]; id.Atom != "" {
+				基, 素 := "", ""
 				if 变, ok := c.变量[id.Atom]; ok {
-					return 变.槽, nil
+					基, 素 = 变.槽, 变.类型
+				} else if _, 存在 := c.模.全局[id.Atom]; 存在 {
+					基, 素 = "@g_"+id.Atom, c.模.槽类型(c.模.全局[id.Atom].类型)
+				}
+				if 基 != "" {
+					if 素 == "i8*" || 素 == "void" {
+						return 基, nil
+					}
+					值 := fmt.Sprintf("%%t%d", c.模.n)
+					c.模.n++
+					c.写(fmt.Sprintf("  %s = bitcast %s* %s to i8*\n", 值, 素, 基))
+					return 值, nil
 				}
 			}
 		}
 	case "deref":
+		// §1.15 解引用读：必须真 load，否则拿到的还是地址本身。
 		if len(n.List) >= 2 {
-			return c.发表达式(n.List[1])
+			指, err := c.发表达式(n.List[1])
+			if err != nil {
+				return "", err
+			}
+			素 := c.指针元素型(n.List[1])
+			if 素 == "" {
+				return 指, nil // 类型不明：保持旧行为，别生成非法 load
+			}
+			if 指类型 := c.寄存器[指]; 指类型 == "i8*" || 指 == "" {
+				转 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = bitcast i8* %s to %s*\n", 转, 指, 素))
+				指 = 转
+			} else if strings.HasPrefix(指, "@g_") {
+				转 := fmt.Sprintf("%%t%d", c.模.n)
+				c.模.n++
+				c.写(fmt.Sprintf("  %s = bitcast %s* %s to %s*\n", 转, 素, 指, 素))
+				指 = 转
+			}
+			值 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = load %s, %s* %s\n", 值, 素, 素, 指))
+			c.寄存器[值] = 素
+			return 值, nil
 		}
 	case "alloc":
 		if len(n.List) >= 2 {
@@ -1876,6 +1980,69 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 		}
 	}
 	return "0", nil
+}
+
+// 指针元素型 给出「指针表达式」指向的 LLVM 类型。
+// `(address x)` 的元素类型就是 x 的类型；标识符取它的声明类型里的元素。
+func (c *上下文) 指针元素型(x *sir.Node) string {
+	if x == nil {
+		return ""
+	}
+	if len(x.List) >= 2 && x.List[0].Atom == "address" {
+		if t := c.言类型(x.List[1]); t != "" {
+			return c.llr(t)
+		}
+		return "i64"
+	}
+	if x.Atom != "" {
+		if 源, ok := c.Serica类型[x.Atom]; ok {
+			if 素 := 指针元素言(源); 素 != "" {
+				return c.llr(素)
+			}
+		}
+		if 变, ok := c.变量[x.Atom]; ok {
+			if 素 := 指针元素言(变.言); 素 != "" {
+				return c.llr(素)
+			}
+		}
+		if g, ok := c.模.全局[x.Atom]; ok {
+			if 素 := 指针元素言(g.类型); 素 != "" {
+				return c.llr(素)
+			}
+		}
+	}
+	return ""
+}
+
+// 是整型名 判断节点是否为整数类型（用于 address 的元素类型兜底）。
+func (c *上下文) 是整型名(x *sir.Node) bool {
+	if x == nil || x.Atom == "" {
+		return false
+	}
+	if 变, ok := c.变量[x.Atom]; ok {
+		return 变.言 == "Int64"
+	}
+	if g, ok := c.模.全局[x.Atom]; ok {
+		return g.类型 == "Int64"
+	}
+	return false
+}
+
+// 指针元素言 从 Serica 类型串 `指针〈T〉` 里取出 T。
+func 指针元素言(t string) string {
+	// SIR 形态：(ptr T)
+	if strings.HasPrefix(t, "(ptr ") && strings.HasSuffix(t, ")") {
+		return strings.TrimSuffix(strings.TrimPrefix(t, "(ptr "), ")")
+	}
+	for _, 前 := range []string{"指针〈", "指针<"} {
+		if i := strings.Index(t, 前); i >= 0 {
+			余 := t[i+len(前):]
+			if j := strings.LastIndexAny(余, "〉>"); j > 0 {
+				return 余[:j]
+			}
+		}
+	}
+	return ""
 }
 
 func maxInt(a, b int) int {
@@ -2204,6 +2371,15 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 	}
 	左言 := 替换类型(c.言类型(n.List[2]), c.环境)
 	右言 := 替换类型(c.言类型(n.List[3]), c.环境)
+	// §1.15 指针偏移：`指针加上<字节数>`，按字节、不改类型（R-SER-361）。
+	// 走 getelementptr i8 而不是 add：add 会把指针当整数算。
+	if (op == "add" || op == "加上") && strings.HasPrefix(左言, "(ptr ") {
+		值 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = getelementptr i8, i8* %s, i64 %s\n", 值, 左, 右))
+		c.寄存器[值] = "i8*"
+		return 值, nil
+	}
 	值 := fmt.Sprintf("%%t%d", c.模.n)
 	c.模.n++
 
@@ -2317,7 +2493,13 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 			c.寄存器[值] = "i1"
 			return 值, nil
 		}
-		c.写(fmt.Sprintf("  %s = icmp %s i64 %s, %s\n", 值, 指令, 左, 右))
+		// 比较width按操作数走：bool 是 i1，用 i64 比较会生成
+		// `icmp eq i64 %x, 0` 而 %x 是 i1，clang 报 value doesn't match（R-SER-357）。
+		比较型 := "i64"
+		if 左言 == "Bool" || 右言 == "Bool" {
+			比较型 = "i1"
+		}
+		c.写(fmt.Sprintf("  %s = icmp %s %s %s, %s\n", 值, 指令, 比较型, 左, 右))
 		c.寄存器[值] = "i1"
 		return 值, nil
 	case "and":
@@ -2632,6 +2814,15 @@ func (c *上下文) 数组址(x *sir.Node) string {
 		if 变, ok := c.变量[x.Atom]; ok {
 			return 变.槽
 		}
+		// 全局数组：`@g_名` 本身就是 `[N x T]` 的地址，正是 GEP 要的基址。
+		// 以前这里落到下面的 发表达式，生成 `%t = load [N x T], ...* @g_名`，
+		// 再把**值**当基址喂给 getelementptr，clang 报
+		// `'%t' defined with type '[3 x i64]' but expected 'ptr'`（R-SER-355）。
+		if g, 存在 := c.模.全局[x.Atom]; 存在 {
+			if strings.HasPrefix(c.模.槽类型(g.类型), "[") {
+				return "@g_" + x.Atom
+			}
+		}
 	}
 	v, err := c.发表达式(x)
 	if err != nil {
@@ -2798,6 +2989,9 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 	// 但当前四个目标都不生成代码。明确报错，不许静默返回 0（§1.4.6 同款要求）
 	if 中文, ok := 内存内置[名]; ok {
 		return "", 未实现内存内置(中文)
+	}
+	if 中文, ok := 系统内置[名]; ok {
+		return "", 未实现系统内置(中文)
 	}
 
 	switch 名 {
@@ -3897,4 +4091,14 @@ func (c *上下文) 发并行(n *sir.Node) error {
 		c.写("  " + 结 + " = call i32 @pthread_join(i8* " + 载 + ", i8** null)\n")
 	}
 	return nil
+}
+
+// 单参型 取出 `(头 T)` 里的 T。
+func 单参型(t, 头 string) (string, bool) {
+	t = strings.TrimSpace(t)
+	前 := "(" + 头 + " "
+	if strings.HasPrefix(t, 前) && strings.HasSuffix(t, ")") {
+		return strings.TrimSuffix(strings.TrimPrefix(t, 前), ")"), true
+	}
+	return "", false
 }

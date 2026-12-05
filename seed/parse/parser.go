@@ -808,7 +808,11 @@ func (p *Parser) parseParallel() Section {
 		// 加锁/解锁各成一条任务时，Lock 与 Unlock 会落在不同 goroutine，
 		// go 报 `sync: unlock of unlocked mutex`——所以 §1.11.7 的加锁解法
 		// 在并行段内不可用，段内只能各写各的名字（R-SER-222）。
-		if _, isAssign := st.(*AssignStmt); !isAssign {
+		// `原子加：计数、1。` 也算「一句一步的单任务」：§1.11.6 说原子操作的返回值
+		// 「可忽略」，语句形态等价于 `计数加上1`，不需要跨任务配对的锁（R-SER-379）。
+		switch st.(type) {
+		case *AssignStmt, *AtomicStmt:
+		default:
 			p.errorAt(p.current(), "并行段内每条必须是赋值句：段内每条语句是一个任务，锁不能跨任务配对（§1.5.9 并行）")
 		}
 		if st != nil {
@@ -1089,6 +1093,47 @@ func (p *Parser) checkOutputs(art *Article) {
 func (p *Parser) parseStatement() (Statement, bool) {
 	t := p.current()
 	switch t.Type {
+	case lex.TOK_中断:
+		// §1.15 / §1.15.1：`中断【编号】记为<函数名>。`（R-SER-366）
+		// 不能留在 isExprWord 里——那会把 `中断【14】` 当成函数调用，
+		// 后面的「记为」就变成多余的 token。
+		p.next()
+		if !p.expect(lex.TOK_方括号开, "【") {
+			p.skipToSentenceEnd()
+			return nil, false
+		}
+		p.noMergeTail = true
+		号 := p.parseExpr()
+		p.noMergeTail = false
+		if !p.expect(lex.TOK_方括号闭, "】") {
+			p.skipToSentenceEnd()
+			return nil, false
+		}
+		if !p.expect(lex.TOK_记为, "记为") {
+			p.skipToSentenceEnd()
+			return nil, false
+		}
+		名 := p.next()
+		p.stmtEnd()
+		return &InterruptStmt{Span: Span{Line: t.Line, Column: t.Column}, Number: 号, Handler: 名.Literal}, true
+	case lex.TOK_内存屏障:
+		// §1.15：`内存屏障。`（R-SER-364）
+		p.next()
+		p.stmtEnd()
+		return &FenceStmt{Span: Span{Line: t.Line, Column: t.Column}}, true
+	case lex.TOK_内联:
+		// §1.15：`内联：<函数名>。`
+		// 注意：`内联` 不在封版词表（115）里，lexer 从不产生 TOK_内联，
+		// 所以这一支是死码，只为 bare profile 预留。
+		// 现状与裁决见 docs/inline-spec-conflict.md。
+		p.next()
+		if !p.expect(lex.TOK_冒号, "：") {
+			p.skipToSentenceEnd()
+			return nil, false
+		}
+		名 := p.next()
+		p.stmtEnd()
+		return &InlineStmt{Span: Span{Line: t.Line, Column: t.Column}, Name: 名.Literal}, true
 	case lex.TOK_如果:
 		return p.parseIf()
 	case lex.TOK_停止循环, lex.TOK_跳过本次:
@@ -1391,6 +1436,29 @@ func (p *Parser) parseIdentStmt() (Statement, bool) {
 		p.assigned[name] = true
 		return &AssignStmt{Target: name, Type: 类型, Value: v}, true
 	case lex.TOK_的:
+		// §1.15 系统层解引用写：`甲的地址的取值记为9。`
+		// 必须在下面把「地址」当字段名之前拦下来——否则 `地址` 被读成字段名，
+		// 紧接着 expect「记为」就撞上第二层的「的」（R-SER-359）。
+		if p.peek(1).Type == lex.TOK_地址 || p.peek(1).Type == lex.TOK_取值 {
+			基 := Expr(&IdentRef{Name: name})
+			for p.at(lex.TOK_的) && (p.peek(1).Type == lex.TOK_地址 || p.peek(1).Type == lex.TOK_取值) {
+				p.next()
+				if p.current().Type == lex.TOK_地址 {
+					p.next()
+					基 = &AddressExpr{Value: 基}
+				} else {
+					p.next()
+					基 = &DerefExpr{Value: 基}
+				}
+			}
+			if !p.expect(lex.TOK_记为, "记为") {
+				p.skipToSentenceEnd()
+				return nil, false
+			}
+			v := p.parseExpr()
+			p.stmtEnd()
+			return &AssignStmt{Ptr: 基, Value: v}, true
+		}
 		p.next()
 		if p.eat(lex.TOK_第) {
 			p.noMergeTail = true // 禁止把「项」并进下标名字
@@ -1956,7 +2024,7 @@ func isExprWord(t lex.TokenType) bool {
 	case lex.TOK_项数, lex.TOK_字数, lex.TOK_连接, lex.TOK_截取, lex.TOK_追加,
 		lex.TOK_删除, lex.TOK_插入, lex.TOK_申请内存, lex.TOK_释放内存, lex.TOK_复制内存,
 		lex.TOK_比较内存, lex.TOK_地址, lex.TOK_取值, lex.TOK_对齐为, lex.TOK_内存屏障,
-		lex.TOK_中断, lex.TOK_端口读, lex.TOK_端口写, lex.TOK_内联, lex.TOK_创建线程,
+		lex.TOK_端口读, lex.TOK_端口写, lex.TOK_内联, lex.TOK_创建线程,
 		lex.TOK_等待线程, lex.TOK_发送, lex.TOK_接收, lex.TOK_公开, lex.TOK_私有,
 		lex.TOK_转换:
 		return true

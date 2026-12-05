@@ -124,6 +124,14 @@ func 数组形状(t string) (元素 string, 长 string, ok bool) {
 }
 
 func goType(t string) string {
+	// §1.15 易变〈T〉：值表示不变（R-SER-365）
+	if 内, ok := 单参型(t, "mut"); ok {
+		return goType(内)
+	}
+	// §1.15 系统层指针 `(ptr T)`：Go 里就是 *T（R-SER-360）
+	if strings.HasPrefix(t, "(ptr ") && strings.HasSuffix(t, ")") {
+		return "*" + goType(strings.TrimSuffix(strings.TrimPrefix(t, "(ptr "), ")"))
+	}
 	// 带标签类型用 struct 表示（§1.8.2.2 / R-SER-198），不再拆成内部类型
 	if strings.HasPrefix(t, "(opt ") || strings.HasPrefix(t, "(result ") {
 		return "SOpt"
@@ -162,6 +170,14 @@ func goType(t string) string {
 }
 
 func cType(t string) string {
+	// §1.15 易变〈T〉：值表示不变（R-SER-365）
+	if 内, ok := 单参型(t, "mut"); ok {
+		return cType(内)
+	}
+	// §1.15 系统层指针 `(ptr T)`：C 里就是 T*（R-SER-360）
+	if strings.HasPrefix(strings.TrimSpace(t), "(ptr ") && strings.HasSuffix(strings.TrimSpace(t), ")") {
+		return cType(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(t), "(ptr "), ")")) + " *"
+	}
 	if strings.HasPrefix(strings.TrimSpace(t), "(opt ") || strings.HasPrefix(strings.TrimSpace(t), "(result ") {
 		return "SOpt"
 	}
@@ -202,6 +218,14 @@ func c数组名(元素, 长 string) string {
 }
 
 func rustType(t string) string {
+	// §1.15 易变〈T〉：值表示不变（R-SER-365）
+	if 内, ok := 单参型(t, "mut"); ok {
+		return rustType(内)
+	}
+	// §1.15 系统层指针 `(ptr T)`：Rust 里是 *mut T（R-SER-360）
+	if strings.HasPrefix(strings.TrimSpace(t), "(ptr ") && strings.HasSuffix(strings.TrimSpace(t), ")") {
+		return "*mut " + rustType(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(t), "(ptr "), ")"))
+	}
 	if strings.HasPrefix(strings.TrimSpace(t), "(opt ") || strings.HasPrefix(strings.TrimSpace(t), "(result ") {
 		return "SOpt"
 	}
@@ -320,6 +344,27 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			return a, true
 		}
 		b := 条.P[1]
+		// `false` 在公共表达式层被降成裸 `0`（LLVM 的 i1 表示），可 Go/Rust 的
+		// 强类型不接受 `bool == 0`。按对侧的声明类型把 0/1 换成 false/true
+		// （R-SER-357）。C 用 0 合法，不动。
+		if r.语言 == "go" || r.语言 == "rust" {
+			换 := func(名, 字 string) string {
+				// rust 的 条.P 已被 全() 加了 `env.` 前缀，查类型要还原
+				if r.类型of(strings.TrimPrefix(名, "env.")) != "Bool" {
+					return 字
+				}
+				switch 字 {
+				case "0":
+					return "false"
+				case "1":
+					return "true"
+				}
+				return 字
+			}
+			条.P[0] = 换(b, 条.P[0])
+			条.P[1] = 换(a, 条.P[1])
+			a, b = 条.P[0], 条.P[1]
+		}
 		switch 条.B {
 		case "teq":
 			if r.语言 == "c" {
@@ -1028,6 +1073,66 @@ func (r *渲染) 发指令(条 指令) {
 		r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(条.B), T: "Text"})
 	case "cast":
 		r.发声明(指令{K: "decl", A: 条.A, B: r.转换达(条.T, 条.C, 条.B), T: 条.C})
+	// §1.15 系统层指针：取地址与解引用（R-SER-358）
+	case "addr":
+		switch r.语言 {
+		case "rust":
+			r.行(fmt.Sprintf("let mut %s: *mut %s = &mut %s;", 条.A, rustType(条.T), 条.B))
+		case "c":
+			r.行(fmt.Sprintf("%s *%s = &%s;", cType(条.T), 条.A, 条.B))
+		default:
+			r.行(fmt.Sprintf("var %s *%s = &%s", 条.A, goType(条.T), 条.B))
+		}
+	case "fence":
+		// §1.15 全屏障（R-SER-364）
+		switch r.语言 {
+		case "rust":
+			r.行("std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);")
+		case "c":
+			r.行("__sync_synchronize();")
+		default:
+			r.行("atomic.LoadUint64(&rt_fence_slot)")
+		}
+	case "arraddr":
+		// §1.15 数组元素地址（R-SER-362）。下标由 数组下标() 统一折成 0 基。
+		下标 := r.数组下标(条.B, 条.C)
+		switch r.语言 {
+		case "rust":
+			r.行(fmt.Sprintf("let mut %s: *mut %s = &mut %s[%s];", 条.A, rustType(条.T), 条.B, 下标))
+		case "c":
+			// C 的定长数组是 struct { T d[N]; }，取元素地址要走 .d（同 R-SER-355 的 arr-get）
+			r.行(fmt.Sprintf("%s *%s = &%s.d[%s];", cType(条.T), 条.A, 条.B, 下标))
+		default:
+			r.行(fmt.Sprintf("var %s *%s = &%s[%s]", 条.A, goType(条.T), 条.B, 下标))
+		}
+	case "ptradd":
+		// §1.15 指针偏移按字节（R-SER-361）
+		switch r.语言 {
+		case "rust":
+			r.行(fmt.Sprintf("let mut %s: *mut %s = unsafe { (%s as *mut u8).add(%s as usize) as *mut %s };", 条.A, rustType(条.T), 条.B, 条.C, rustType(条.T)))
+		case "c":
+			r.行(fmt.Sprintf("%s *%s = (%s *)((char *)%s + %s);", cType(条.T), 条.A, cType(条.T), 条.B, 条.C))
+		default:
+			r.行(fmt.Sprintf("var %s *%s = (*%s)(rt_ptradd(%s, %s))", 条.A, goType(条.T), goType(条.T), 条.B, 条.C))
+		}
+	case "addrstore":
+		switch r.语言 {
+		case "rust":
+			r.行(fmt.Sprintf("unsafe { *(%s as *mut %s) = %s; }", 条.B, rustType(条.T), 条.C))
+		case "c":
+			r.行(fmt.Sprintf("*(%s *)%s = %s;", cType(条.T), 条.B, 条.C))
+		default:
+			r.行(fmt.Sprintf("*(*%s)(%s) = %s", goType(条.T), 条.B, 条.C))
+		}
+	case "addrload":
+		switch r.语言 {
+		case "rust":
+			r.行(fmt.Sprintf("let mut %s: %s = unsafe { *(%s as *mut %s) };", 条.A, rustType(条.T), 条.B, rustType(条.T)))
+		case "c":
+			r.行(fmt.Sprintf("%s %s = *(%s *)%s;", cType(条.T), 条.A, cType(条.T), 条.B))
+		default:
+			r.行(fmt.Sprintf("var %s %s = *(*%s)(%s)", 条.A, goType(条.T), goType(条.T), 条.B))
+		}
 	case "arr-lit":
 		r.发数组字面(条)
 	case "arr-get":

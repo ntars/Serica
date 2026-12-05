@@ -56,7 +56,7 @@
 for f in tests/一致性/反例/*.serica; do ./serica check "$f" 2>&1 | grep -o 'E[0-9]\{4\}' | head -1; done | sort -u | wc -l
 # → 84（另有 2 个篇级码 E3004/E3005 在 `tests/篇级/`，见 R-SER-247）
 bash scripts/acceptance/diagnostics.sh
-# → diagnostics：129/129 OK，失败 0（首行格式坏 0 / 显示段坏 0 / 建议坏 0）
+# → diagnostics：136/136 OK，失败 0（首行格式坏 0 / 显示段坏 0 / 建议坏 0）
 ```
 
 - 码表条目：115 条前缀 / 94 个码

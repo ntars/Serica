@@ -248,9 +248,65 @@ func (t TokenType) String() string {
 		return "空文本"
 	case TOK_零值:
 		return "零值"
+	// 符号类（R-SER-368）：这些以前全落进 `token_N`，
+	// 于是「缺少顿号」的提示写成「此处应为「token_125」」——用户看不懂。
+	case TOK_书名号开:
+		return "《"
+	case TOK_书名号闭:
+		return "》"
+	case TOK_冒号:
+		return "："
+	case TOK_句号:
+		return "。"
+	case TOK_分号:
+		return "；"
+	case TOK_逗号:
+		return "，"
+	case TOK_顿号:
+		return "、"
+	case TOK_双引号开, TOK_双引号闭:
+		return "”"
+	case TOK_单引号开, TOK_单引号闭:
+		return "’"
+	case TOK_方括号开:
+		return "【"
+	case TOK_方括号闭:
+		return "】"
+	case TOK_圆括号开:
+		return "（"
+	case TOK_圆括号闭:
+		return "）"
+	case TOK_尖括号开:
+		return "〈"
+	case TOK_尖括号闭:
+		return "〉"
 	default:
+		// 词表 token 有几百个，手写 case 永远追不上（R-SER-368）。
+		// 落到这里先查反向表，真查不到才退回内部编码名。
+		if 词, ok := 取词表词(t); ok {
+			return 词
+		}
 		return "token_" + itoa(int(t))
 	}
+}
+
+// 反向词表 由 词表词/词表类型 平行数组懒构建：token 类型 → 裸词。
+// 只在 String() 的兜底分支里用，不影响词法本身。
+var 反向词表 map[TokenType]string
+
+func 取词表词(t TokenType) (string, bool) {
+	if 反向词表 == nil {
+		反向词表 = make(map[TokenType]string, len(词表类型))
+		for i, ty := range 词表类型 {
+			if i < len(词表词) {
+				if _, 已有 := 反向词表[ty]; !已有 {
+					反向词表[ty] = 词表词[i]
+				}
+			}
+		}
+	}
+	词, ok := 反向词表[t]
+	return 词, ok
 }
 
 // Token 词法单元结构。
