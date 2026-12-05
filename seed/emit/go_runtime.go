@@ -13,7 +13,20 @@ const go运行时代码 = `import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"reflect"
+	"unsafe"
 )
+
+// rt_ptradd §1.15 指针偏移：按字节、不改类型（R-SER-361）。
+// 放在运行时里是为了让 reflect/unsafe 两个 import 永远有消费者——
+// Go 不接受未使用的 import。
+// rt_fence_slot §1.15 内存屏障的落点：对无竞争变量做一次原子读，
+// 在 Go 的内存模型里构成全屏障（R-SER-364）。
+var rt_fence_slot uint64
+
+func rt_ptradd(p any, n int64) unsafe.Pointer {
+	return unsafe.Pointer(uintptr(reflect.ValueOf(p).Pointer()) + uintptr(n))
+}
 
 // 让 atomic 包永远算「被使用」：有的程序没有「原子加」，Go 会报 imported and not used
 var _ = atomic.AddInt64

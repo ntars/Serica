@@ -21,6 +21,24 @@ var 内存内置 = map[string]string{
 // 中文标识符在 Go 里不导出，跨文件同名即可，跨包才需要拉丁包装。
 var emit内存内置 = 内存内置
 
+// 系统内置 是手册 §1.15 系统层表里只对裸机有意义的能力。
+// 和 内存内置 不同，它们没有「推迟」字样，但在 std 目标下同样不生成代码——
+// 必须明确报错，不许静默降级成一次未声明的函数调用（R-SER-365）。
+var 系统内置 = map[string]string{
+	"dui_qi_u4e3a": "对齐为",
+	"duan_kou_du":  "端口读",
+	"duan_kou_xie": "端口写",
+	"zhong_duan":   "中断",
+}
+
+// emit系统内置 供 targets.go 使用。
+var emit系统内置 = 系统内置
+
+// 未实现系统内置 措辞与 未实现内存内置 平行。
+func 未实现系统内置(中文 string) error {
+	return fmt.Errorf("「%s」是系统层硬件内置（手册 §1.15），只对裸机/特定平台有意义，当前 std 目标不生成代码", 中文)
+}
+
 // 未实现内存内置 造一条统一的报错，四个后端措辞一致。
 func 未实现内存内置(中文 string) error {
 	return fmt.Errorf("「%s」是系统层内存内置（手册 §1.10，L1504「实现随 bare 推迟」），当前 std 目标不生成代码；须待 bare profile 的前置能力落地", 中文)

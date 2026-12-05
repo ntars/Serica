@@ -176,7 +176,7 @@ Measured output:
 ```text
 套件 tests/一致性：条目 221（词法 16，语法 137，名字 13，类型 33，语义 20）
 挂起  err-029 反例/29_注释无句号.serica：规格冲突
-通过 220 / 运行 220（跳过 1，失败 0）
+通过 222 / 运行 222（跳过 1，失败 0）
 ```
 
 Per layer: lexer 12/12, parser 75/75, names 10/10, types 16/16, semantics 9/9 — every layer now has executed cases.

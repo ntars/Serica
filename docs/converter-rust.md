@@ -84,4 +84,4 @@ bash scripts/acceptance/all.sh              # 全量（含这一步）
 | `05_小数与取整.rs` | 93 | `f64` 变量、`as f64`/`as i64`、小数除法、复利（R-SER-157 回归） |
 
 五个程序用 `rustc -O` 编译后的输出，与转换产物在 `go`/`c`/`rust`/`llvm-ir` 四个后端上
-的输出逐字节一致（`rust：9/9 OK` = 5 个程序 + 4 个边界）。
+的输出逐字节一致（`rust：14/14 OK`）。

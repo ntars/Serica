@@ -338,6 +338,19 @@ func (c *三地址) 发语句(n *sir.Node) error {
 			return err
 		}
 		c.加(指令{K: "assign", A: 名 + "." + n.List[2].Atom, B: 值, T: "字段"})
+	case "setptr":
+		if len(n.List) >= 3 {
+			址, err := c.表达式(n.List[1])
+			if err != nil {
+				return err
+			}
+			值, err := c.表达式(n.List[2])
+			if err != nil {
+				return err
+			}
+			c.加(指令{K: "addrstore", B: 址, C: 值, T: 元素类型(c.言类型(n.List[1]))})
+		}
+		return nil
 	case "set-index":
 		if len(n.List) < 4 {
 			return nil
@@ -478,6 +491,13 @@ func (c *三地址) 发语句(n *sir.Node) error {
 				}
 			}
 		}
+	case "interrupt":
+		return fmt.Errorf("「中断」是系统层硬件内置（手册 §1.15.1），只对裸机/特定平台有意义，当前目标不生成代码")
+	case "fence":
+		c.加(指令{K: "fence"})
+		return nil
+	case "inline":
+		return nil
 	case "inline-asm":
 		// §1.4.6：汇编段内全部字节原样保留，交给后端按目标平台处理
 		if len(n.List) >= 2 {
@@ -826,6 +846,44 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		名 := c.新名()
 		c.加(指令{K: "decl", A: 名, B: c.零(t), T: t})
 		return 名, nil
+	case "address":
+		// §1.15 取数组元素地址：`甲的第1项的地址` → `&jia[i]`（R-SER-362）
+		if len(n.List) >= 2 {
+			if 内 := n.List[1]; len(内.List) >= 3 && 内.List[0].Atom == "index" {
+				基, err := c.表达式(内.List[1])
+				if err != nil {
+					return "", err
+				}
+				索, err := c.表达式(内.List[2])
+				if err != nil {
+					return "", err
+				}
+				名 := c.新名()
+				c.加(指令{K: "arraddr", A: 名, B: 基, C: 索, T: 数组元素型(c.言类型(内.List[1]))})
+				return 名, nil
+			}
+		}
+		// §1.15 取地址：`甲的地址` → `&jia` / `&mut env.jia`
+		if len(n.List) >= 2 {
+			v, err := c.表达式(n.List[1])
+			if err != nil {
+				return "", err
+			}
+			名 := c.新名()
+			c.加(指令{K: "addr", A: 名, B: v, T: c.言类型(n.List[1])})
+			return 名, nil
+		}
+	case "deref":
+		// §1.15 解引用读：`指针的取值` → `*p`（Rust 要 unsafe 块）
+		if len(n.List) >= 2 {
+			v, err := c.表达式(n.List[1])
+			if err != nil {
+				return "", err
+			}
+			名 := c.新名()
+			c.加(指令{K: "addrload", A: 名, B: v, T: 元素类型(c.言类型(n.List[1]))})
+			return 名, nil
+		}
 	case "cast":
 		// (cast 值 目标类型)：先算值，再按目标类型发一条 cast 指令
 		if len(n.List) >= 3 {
@@ -961,6 +1019,11 @@ func (c *三地址) 二元(n *sir.Node) (string, error) {
 	左言 := c.言类型(n.List[2])
 	右言 := c.言类型(n.List[3])
 	名 := c.新名()
+	// §1.15 指针偏移：按字节、不改类型（R-SER-361）
+	if (op == "add" || op == "加上") && strings.HasPrefix(左言, "(ptr ") {
+		c.加(指令{K: "ptradd", A: 名, B: 左, C: 右, T: 元素类型(左言)})
+		return 名, nil
+	}
 	switch op {
 	case "concat", "连接":
 		左, 右 = c.文本化实参(左), c.文本化实参(右)
@@ -1106,6 +1169,9 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	// 语法与语义合法，但当前不生成代码——明确报错，不许静默返回 0
 	if 中文, ok := emit内存内置[名]; ok {
 		return "", fmt.Errorf("「%s」是系统层内存内置（手册 §1.10 L1504，实现随 bare 推迟），当前目标不生成代码", 中文)
+	}
+	if 中文, ok := emit系统内置[名]; ok {
+		return "", fmt.Errorf("「%s」是系统层硬件内置（手册 §1.15），只对裸机/特定平台有意义，当前目标不生成代码", 中文)
 	}
 	// 枚举/联合构造：`数值【大值：1】` → (call shu_zhi (labeled da_zhi 1))，
 	// 结果就是成员标签常量（R-SER-136）
@@ -1606,4 +1672,23 @@ func (c *三地址) 是枚举成员(名 string) bool {
 		}
 	}
 	return false
+}
+
+// 元素类型 从 `(ptr T)` 取出 T；非指针原样返回（§1.15 系统层指针）。
+func 元素类型(t string) string {
+	if strings.HasPrefix(t, "(ptr ") && strings.HasSuffix(t, ")") {
+		return strings.TrimSuffix(strings.TrimPrefix(t, "(ptr "), ")")
+	}
+	return t
+}
+
+// 数组元素型 从 `(array T N)` 取出 T；非数组原样返回。
+func 数组元素型(t string) string {
+	if strings.HasPrefix(t, "(array ") {
+		余 := strings.TrimSuffix(strings.TrimPrefix(t, "(array "), ")")
+		if i := strings.LastIndexByte(余, ' '); i > 0 {
+			return 余[:i]
+		}
+	}
+	return t
 }

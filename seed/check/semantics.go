@@ -189,6 +189,11 @@ func (s *语义检查) 扫句(st parse.Statement) {
 	}
 	switch v := st.(type) {
 	case *parse.AssignStmt:
+		// `计数记为原子加：计数、1。` —— 原子操作返回**旧值**（§1.11.6），写回同一个
+		// 名字等于把旧值覆盖回去，净效果为零，且四后端都静默输出 0（R-SER-379）。
+		if a, ok := v.Value.(*parse.AtomicExpr); ok && a.Name == v.Target {
+			s.报("原子操作「%s」返回旧值，不得写回同一个名字：这会把旧值覆盖回去，净效果为零；要自增请用语句形态「原子加：%s、n。」（§1.11.6）", a.Op, v.Target)
+		}
 		if s.在函数 && s.篇级[v.Target] && !s.局部[v.Target] {
 			s.报("函数体不得写篇级名「%s」；需要改变篇级状态时改为返回并在「规则：」里赋值（§1.20 反例 19）", v.Target)
 		}
@@ -285,8 +290,20 @@ func (s *语义检查) 查并行(p *parse.ParallelSection) {
 	}
 	写次数 := map[string]int{}
 	for _, st := range p.Body {
-		if a, ok := st.(*parse.AssignStmt); ok && s.篇级[a.Target] {
-			写次数[a.Target]++
+		switch v := st.(type) {
+		case *parse.AssignStmt:
+			if !s.篇级[v.Target] {
+				continue
+			}
+			// §1.11.7：「读写必须在加锁与解锁之间，**或使用原子加/原子换**」。
+			// 右值是原子表达式时这一写已经是原子的，不该计入「未加锁」（R-SER-379）。
+			if _, 原子 := v.Value.(*parse.AtomicExpr); 原子 {
+				continue
+			}
+			写次数[v.Target]++
+		case *parse.AtomicStmt:
+			// 语句形态的 `原子加：计数、1。` 本身就是 §1.11.7 允许的形式
+			_ = v
 		}
 	}
 	// 段内每条任务能写的只有左侧目标名；其余篇级可变量一律不许读写
