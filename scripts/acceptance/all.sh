@@ -7,6 +7,11 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 
+# 全程 tee 一份日志，供末尾的「指标单一来源」按 --from-log 抽数（R-SER-373）。
+# 不 tee 的话，metrics 要自己把 13 个门禁再跑一遍，整套验收从 4 分钟变 9 分钟。
+LOG="${ACCEPTANCE_LOG:-/tmp/serica-acceptance.log}"
+exec > >(tee "$LOG") 2>&1
+
 bad=0
 step() {
 	label="$1"; shift
@@ -35,6 +40,7 @@ step "标准库" go run ./seed test tests/标准库/
 step "自举词法" bash scripts/acceptance/selfhost.sh
 step "运行期错误" bash scripts/acceptance/runtime-errors.sh
 step "四目标" bash scripts/acceptance/four-targets.sh
+step "端到端" env SERICA_CASES_DIR=tests/端到端 bash scripts/acceptance/four-targets.sh
 SERICA_CASES_DIR=tests/端到端 step "端到端四目标" bash scripts/acceptance/four-targets.sh
 # 跨篇导入：被导入篇与主篇同名时形参/全局的优先级（R-SER-341）。
 # 显式列用例名——目录里还有被导入的篇文件，它们本身不是用例。
@@ -45,6 +51,7 @@ step "三层IR" bash scripts/acceptance/layers.sh
 step "语义登记" bash scripts/acceptance/semantics.sh
 step "标准库导出" bash scripts/acceptance/stdexport.sh
 step "词表门禁" bash scripts/acceptance/wordtable.sh
+step "诊断码覆盖" bash scripts/acceptance/diagcover.sh
 step "命令行参数" bash scripts/acceptance/argv.sh
 step "篇级反例" bash scripts/acceptance/pieces.sh
 step "示例" bash scripts/acceptance/examples.sh
@@ -64,6 +71,8 @@ step "网络闭环" bash scripts/acceptance/net.sh
 step "工具链 pack/lsp" bash scripts/acceptance/tools.sh
 step "诊断质量" bash scripts/acceptance/diagq.sh
 step "台账校验" ./serica acceptance --verify
+
+step "指标单一来源" bash scripts/acceptance/metrics.sh --check --from-log "$LOG"
 
 echo "——"
 if [ "$bad" -eq 0 ]; then

@@ -26,6 +26,9 @@ type 降级 struct {
 	通用类型 map[string][]string // 通用的类型参数名
 	纯函数    map[string]纯函数 // 体只有一条 `返回` 的函数，例段折叠用
 	记录字段 map[string]map[string]string
+	// 记录字段序：字段声明顺序。map 无序，而「递归零值」这类按字段生成的
+	// 构造必须有序（§1.10.2 零值填充分，R-SER-356）。
+	记录字段序 map[string][]string
 	联合成员 map[string]map[string]string
 	联合序  map[string][]string // 联合名 → 成员声明顺序（tag 编号依据，§1.8.2.2）
 	当前分支 map[string]string   // 变量名 → 当前匹配分支激活的成员（分支内读免运行时检查）
@@ -88,7 +91,7 @@ func Lower(art *parse.Article) *sir.Node {
 	d := &降级{名表: map[string]string{}, 已用: map[string]bool{}, 类型: map[string]string{}, 变量: map[string]string{},
 		函数结果: map[string]string{}, 函数参数: map[string][]string{},
 		通用结果: map[string]string{}, 通用参数: map[string][]string{}, 通用类型: map[string][]string{},
-		记录字段: map[string]map[string]string{}, 联合成员: map[string]map[string]string{},
+		记录字段: map[string]map[string]string{}, 记录字段序: map[string][]string{}, 联合成员: map[string]map[string]string{},
 		联合序: map[string][]string{}, 当前分支: map[string]string{},
 		别名表: map[string]string{}, 输入表: map[string]string{}, 输出名: map[string]bool{}}
 	d.全局变 = map[string]bool{}
@@ -832,6 +835,17 @@ func (d *降级) 语句(st parse.Statement, 已定义 作用域) []*sir.Node {
 	switch v := st.(type) {
 	case *parse.AssignStmt:
 		名 := d.名(v.Target)
+		// §1.15 系统层解引用写：`甲的地址的取值记为9。`
+		if v.Ptr != nil {
+			// 写目标是左值：`甲的地址的取值` 的地址部分是 `甲的地址`，
+			// 不能整体降级（那会 generate 一次 load，拿到的是值不是地址）。
+			址 := d.表达式(v.Ptr)
+			if dr, ok := v.Ptr.(*parse.DerefExpr); ok {
+				址 = d.表达式(dr.Value)
+			}
+			值 := d.表达式(v.Value)
+			return []*sir.Node{sir.L(sir.A("setptr"), 址, 值)}
+		}
 		// `X 记为零值。` 要按 X 的声明类型给零值（§1.10.2「整数类 0、小数 0、真假 假、
 		// 文本 空、指针 空指针」）。降级层只有这里有目标类型，故在此展开，
 		// 不能让 `零值` 单靠表达式降级——那里拿不到类型，输出 `0` 会让小数的
@@ -862,12 +876,31 @@ func (d *降级) 语句(st parse.Statement, 已定义 作用域) []*sir.Node {
 		}
 		if !已定义[v.Target] {
 			已定义[v.Target] = true
-			类型 := d.推断类型(v.Value)
+			// 就地标注的类型优先：`丙〈指针〈整数〉〉记为甲的地址。` 里
+			// 推断类型拿不到指针（`甲的地址` 会被推成 Int64），
+			// 于是 let 声明成 i64、store 进去的是 i8*（R-SER-360）。
+			类型 := v.Type
+			if 类型 == "" {
+				类型 = d.推断类型(v.Value)
+			} else {
+				d.变量[v.Target] = 类型
+				return []*sir.Node{sir.L(sir.A("let"), sir.A(名),
+					d.类型名(类型), d.表达式(v.Value))}
+			}
 			d.变量[v.Target] = 类型
 			return []*sir.Node{sir.L(sir.A("let"), sir.A(名),
 				d.类型名(类型), d.表达式(v.Value))}
 		}
 		return []*sir.Node{sir.L(sir.A("set"), sir.A(名), d.表达式(v.Value))}
+	case *parse.InterruptStmt:
+		// §1.15.1 中断安装（R-SER-366）
+		return []*sir.Node{sir.L(sir.A("interrupt"), d.表达式(v.Number), sir.A(d.名(v.Handler)))}
+	case *parse.FenceStmt:
+		// §1.15 内存屏障（R-SER-364）
+		return []*sir.Node{sir.L(sir.A("fence"))}
+	case *parse.InlineStmt:
+		// §1.15 强制内联：只记名字，交给目标语言的内联器
+		return []*sir.Node{sir.L(sir.A("inline"), sir.A(d.名(v.Name)))}
 	case *parse.IfStmt:
 		项 := []*sir.Node{sir.A("if"), d.表达式(v.Condition)}
 		项 = append(项, sir.L(append([]*sir.Node{sir.A("then")}, d.语句组在(v.ThenBody, 已定义)...)...))
@@ -1365,6 +1398,23 @@ func (d *降级) 零值节点(t string) *sir.Node {
 	case strings.Contains(基, "文本") || strings.Contains(基, "Text"):
 		return sir.S("")
 	}
+	// 记录递归零值（§1.10.2）：逐字段给零值，字段顺序按声明序。
+	// 记录名与字段名都要发 mangled 名：后端按编码名查记录表与字段表。
+	记录 := d.名(基)
+	if 序, ok := d.记录字段序[记录]; ok {
+		结 := sir.L(sir.A("call"), sir.A(记录))
+		for _, 名 := range 序 {
+			结.List = append(结.List, sir.L(sir.A("labeled"), sir.A(d.名(名)), d.零值节点(d.记录字段[记录][名])))
+		}
+		return 结
+	}
+	if 序, ok := d.记录字段序[基]; ok {
+		结 := sir.L(sir.A("call"), sir.A(基))
+		for _, 名 := range 序 {
+			结.List = append(结.List, sir.L(sir.A("labeled"), sir.A(名), d.零值节点(d.记录字段[基][名])))
+		}
+		return 结
+	}
 	return sir.A("0")
 }
 
@@ -1479,8 +1529,14 @@ func (d *降级) 收集签名(art *parse.Article) {
 					字段[f.Name] = f.TypeRef
 				}
 				// 两种键都登记：调用方可能拿中文原名，也可能拿已编码名来查。
+				序 := make([]string, 0, len(e.Fields))
+				for _, f := range e.Fields {
+					序 = append(序, f.Name)
+				}
 				d.记录字段[e.Name] = 字段
 				d.记录字段[d.名(e.Name)] = 字段
+				d.记录字段序[e.Name] = 序
+				d.记录字段序[d.名(e.Name)] = 序
 			}
 		case *parse.UnionSection:
 			if len(v.Entries) == 0 {

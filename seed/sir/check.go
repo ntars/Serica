@@ -326,6 +326,30 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 				错误 = append(错误, Error{Line: 位置行(st), Message: fmt.Sprintf("类型引用缺失：「%s」未定义", 类型文本(st.At(2)))})
 			}
 			已定义[st.At(1).Atom] = true
+		case "interrupt":
+			// §1.15.1 中断安装：编号是表达式，处理函数是名字
+			if st.At(1) != nil {
+				错误 = append(错误, 校验表达式(st.At(1), 已定义)...)
+			}
+			continue
+		case "fence":
+			// §1.15 内存屏障：无操作数
+			continue
+		case "inline":
+			// §1.15 强制内联：参数是函数名，不是值表达式
+			continue
+		case "inline-asm":
+			// §1.15 汇编段：整段是原样输出的文本，没有子语句可校验。
+			continue
+		case "setptr":
+			// §1.15 解引用写：目标是表达式（地址），不是名字
+			if st.At(1) != nil {
+				错误 = append(错误, 校验表达式(st.At(1), 已定义)...)
+			}
+			if st.At(2) != nil {
+				错误 = append(错误, 校验表达式(st.At(2), 已定义)...)
+			}
+			continue
 		case "set", "set-index":
 			// set-index 的目标可以是表达式（记录字段里的列表），交给表达式校验
 			if st.At(1) != nil && st.At(1).Atom == "" {

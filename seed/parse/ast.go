@@ -559,10 +559,35 @@ type AssignStmt struct {
 	Target string // 标识符名
 	Index  Expr   // 索引（「甲的第1项记为…」时非空，§1.6 句 11）
 	Type   string // 带类型赋值「甲〈整数〉记为…」的声明类型（句式 2），空表示不声明
+	// Ptr 解引用写的目标表达式（§1.15 系统层）：`甲的地址的取值记为9。`
+	// 非空时 Target/Field/Index 都不用。
+	Ptr Expr
 	Value  Expr   // 右侧表达式
 }
 
 func (a *AssignStmt) StmtKind() string { return "赋值" }
+
+// 内存屏障（§1.15）：`内存屏障。`
+type FenceStmt struct{ Span }
+
+func (f *FenceStmt) StmtKind() string { return "内存屏障" }
+
+// 中断安装（§1.15.1）：`中断【14】记为页错误处理。`
+type InterruptStmt struct {
+	Span
+	Number  Expr   // 中断编号
+	Handler string // 处理函数名
+}
+
+func (i *InterruptStmt) StmtKind() string { return "中断" }
+
+// 强制内联（§1.15）：`内联：<函数名>。`
+type InlineStmt struct {
+	Span
+	Name string
+}
+
+func (i *InlineStmt) StmtKind() string { return "内联" }
 
 // 条件语句（如果）
 type IfStmt struct {
