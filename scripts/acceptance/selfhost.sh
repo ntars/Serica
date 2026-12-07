@@ -13,6 +13,14 @@ LEX=tests/自举/词法.serica
 BIN=/tmp/serica_selfhost_$$
 ./serica build "$LEX" --target go -o "$BIN" >/dev/null 2>&1 || { echo "selfhost: build 失败"; exit 1; }
 
+# —— 门禁 21：自举变体不得漂移（由 gen-variants.py 从主版本生成） ——
+if VOUT=$(python3 scripts/acceptance/gen-variants.py --check 2>&1); then
+  echo "selfhost 变体一致性: $VOUT"
+else
+  echo "selfhost 变体一致性: FAIL（$VOUT）"; fail21=1
+fi
+
+
 FILE_LIST="$LEX tests/标准库/位运算_基本.serica tests/标准库/抛出捕获.serica"
 fail=0
 count=0
@@ -503,9 +511,163 @@ if [ -f "$EVALENTRY" ]; then
     [ "$got" = "156" ] || { echo "  求值 $T 变量操作数: got [$got] want [156]"; fail12=$((fail12+1)); }
     got=$("$EBIN" tests/自举/输入/求值任意变量.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
     [ "$got" = "83" ] || { echo "  求值 $T 任意变量: got [$got] want [83]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值多字名.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "11" ] || { echo "  求值 $T 多字名: got [$got] want [11]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值多字复杂.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "55" ] || { echo "  求值 $T 多字复杂: got [$got] want [55]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值多字重复.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "9" ] || { echo "  求值 $T 多字重复: got [$got] want [9]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值循环.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "3" ] || { echo "  求值 $T 循环: got [$got] want [3]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值循环两次.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "22" ] || { echo "  求值 $T 循环两次: got [$got] want [22]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值真实程序.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "5" ] || { echo "  求值 $T 真实程序: got [$got] want [5]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值真实循环.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "9" ] || { echo "  求值 $T 真实循环: got [$got] want [9]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值串内名.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "12" ] || { echo "  求值 $T 串内名: got [$got] want [12]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值注释.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "12" ] || { echo "  求值 $T 注释: got [$got] want [12]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值跨行注释.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "12" ] || { echo "  求值 $T 跨行注释: got [$got] want [12]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值条件假.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "7" ] || { echo "  求值 $T 条件假: got [$got] want [7]"; fail12=$((fail12+1)); }
+    got=$("$EBIN" tests/自举/输入/求值条件真.serica /tmp/serica_eval_$$_a.txt 2>&1 | tail -1)
+    [ "$got" = "2" ] || { echo "  求值 $T 条件真: got [$got] want [2]"; fail12=$((fail12+1)); }
     rm -f "$EBIN"
   done
   rm -f /tmp/serica_eval_$$_a.txt
   [ "$fail12" -gt 0 ] && { echo "selfhost 求值: 失败 $fail12"; exit 1; }
-  echo "selfhost 求值: 4 目标 × 7 输入 OK — 样例 28 / 乱序 22 / 重复 5 / 加乘 19 / 减除 81 / 变量操作数 156 / 任意变量 83"
+  echo "selfhost 求值: 4 目标 × 19 输入 OK — 样例 28 / 乱序 22 / 重复 5 / 加乘 19 / 减除 81 / 变量操作数 156 / 任意变量 83 / 多字名 11 / 多字复杂 55 / 多字重复 9 / 循环 3 / 循环两次 22 / 真实程序 5 / 真实循环 9 / 串内名 12 / 注释 12 / 跨行注释 12 / 条件假 7 / 条件真 2"
+fi
+
+# —— 门禁 12：分词完整 多文件 token 边界共同率（R-SER-399） ——
+LEXSRC=tests/自举/分词完整.serica
+if [ -f "$LEXSRC" ]; then
+  LEXBIN=/tmp/serica_lex_$$_go
+  if ./serica build "$LEXSRC" --target go -o "$LEXBIN" >/dev/null 2>&1; then
+    if OUT=$(python3 scripts/acceptance/lexprofile.py "$LEXBIN" 98 99); then
+      echo "$OUT" | tail -1 | sed 's/^/selfhost 分词完整: /'
+    else
+      echo "selfhost 分词完整: FAIL"; echo "$OUT" | tail -1
+      fail13=1
+    fi
+  fi
+fi
+
+# —— 门禁 13：分词完整 全量 402 文件覆盖率/精确率（R-SER-408） ——
+if [ -f "$LEXSRC" ] && [ -x /tmp/serica_lex_$$_go ]; then
+  if OUT=$(timeout 1500 python3 scripts/acceptance/lexall.py /tmp/serica_lex_$$_go 0); then
+    echo "$OUT" | grep '全量覆盖率' | sed 's/^/selfhost 分词全量: /'
+    C=$(echo "$OUT" | grep -o '全量覆盖率 [0-9.]*' | grep -o '[0-9.]*')
+    P=$(echo "$OUT" | grep -o '全量精确率 [0-9.]*' | grep -o '[0-9.]*')
+    if python3 -c "import sys;sys.exit(0 if float('$C')>=99.0 and float('$P')>=99.0 else 1)"; then :; else
+      echo "selfhost 分词全量: FAIL"; fail13=1
+    fi
+  fi
+fi
+
+# —— 门禁 14：M9 判据 Serica lexer 解析自己（R-SER-409） ——
+if [ -f "$LEXSRC" ]; then
+  SELFOUT=/tmp/serica_self_$$.txt
+  if ./serica run "$LEXSRC" "$LEXSRC" "$SELFOUT" >/dev/null 2>&1 && [ -f "$SELFOUT" ]; then
+    if python3 - "$LEXSRC" "$SELFOUT" <<'PYEOF'
+import sys,re,subprocess
+f,got=sys.argv[1],sys.argv[2]
+r=subprocess.run(['./serica','lex',f],capture_output=True,text=True)
+lines=open(f,encoding='utf-8').read().split('\n')
+go=set()
+for ln in r.stdout.splitlines():
+    m=re.search(r'L(\d+):C(\d+)$',ln)
+    if m:
+        L,C=int(m.group(1)),int(m.group(2))
+        go.add(sum(len(x)+1 for x in lines[:L-1])+C-1)
+mine=set()
+for ln in open(got,encoding='utf-8'):
+    if '|' in ln:
+        v=int(ln.strip().split('|')[1])-1
+        if v>=0: mine.add(v)
+hit=len(go&mine)
+cov=100.0*hit/max(len(go),1); prec=100.0*hit/max(len(mine),1)
+print(f'M9 自解析: Go {len(go)} / 自举 {len(mine)} / 共同 {hit} / 覆盖 {cov:.2f}% 精确 {prec:.2f}%')
+sys.exit(0 if cov>=98.0 and prec>=98.0 else 1)
+PYEOF
+    then :; else echo "selfhost M9自解析: FAIL"; fail14=1; fi
+  else echo "selfhost M9自解析: FAIL"; fail14=1; fi
+fi
+
+# —— 门禁 15：M9 parser 半边 Serica parser 解析自举 token 流（R-SER-410） ——
+if [ -f "$LEXSRC" ] && [ -f tests/自举/嵌套解析.serica ] && [ -f "$SELFOUT" ]; then
+  if R=$(./serica run tests/自举/嵌套解析.serica "$SELFOUT" 2>/dev/null | tail -1); then
+    if python3 -c "import sys;v=int('$R');sys.exit(0 if v>1000 else 1)" 2>/dev/null; then
+      echo "selfhost M9 parser: 嵌套解析 自举流 → $R"
+    else echo "selfhost M9 parser: FAIL"; fail15=1; fi
+  else echo "selfhost M9 parser: FAIL"; fail15=1; fi
+fi
+
+# —— 门禁 16：M9 parser 段结构对偶（R-SER-411） ——
+if [ -f tests/自举/段解析.serica ] && [ -f "$SELFOUT" ]; then
+  SGO=$(grep -c '^7|' "$SELFOUT")
+  STOT=$(wc -l < "$SELFOUT" | tr -d ' ')
+  if SRES=$(./serica run tests/自举/段解析.serica "$SELFOUT" 2>/dev/null | tail -1); then
+    if python3 -c "import sys;v=int('$SRES');sys.exit(0 if v//100000==$SGO and v%100000==$STOT-$SGO-1 else 1)"; then
+      echo "selfhost M9 段解析: 段结束 $SGO / 其他 $((STOT-SGO-1)) → $SRES"
+    else echo "selfhost M9 段解析: FAIL"; fail16=1; fi
+  else echo "selfhost M9 段解析: FAIL"; fail16=1; fi
+fi
+
+# —— 门禁 17：M9 带词形 token 流 + 段类型解析自解析（R-SER-412） ——
+if [ -f tests/自举/分词带形.serica ] && [ -f tests/自举/段解析带形.serica ]; then
+  SRC=tests/自举/段解析带形.serica
+  SH1=/tmp/serica_shape_$$.txt
+  SH2=/tmp/serica_segshape_$$.txt
+  if ./serica run tests/自举/分词带形.serica "$SRC" "$SH1" >/dev/null 2>&1 \
+     && ./serica run "$SRC" "$SH1" "$SH2" >/dev/null 2>&1; then
+    GOT=$(wc -l < "$SH2" | tr -d ' ')
+    WANT=$(./serica ast "$SRC" 2>/dev/null | grep -E '^  [^ ]+段：$' | sed 's/^  //; s/段：$/：/' | tr -d '\n')
+    HAVE=$(tr -d '\n' < "$SH2")
+    if [ -n "$WANT" ] && [ "$WANT" = "$HAVE" ]; then
+      echo "selfhost M9 带形段解析: 顶层段序列与 Go AST 一致（$GOT 段）"
+    else echo "selfhost M9 带形段解析: FAIL (解析出 $GOT)"; fail17=1; fi
+  else echo "selfhost M9 带形段解析: FAIL"; fail17=1; fi
+fi
+
+# —— 门禁 18：M9 声明级解析自解析（R-SER-415） ——
+if [ -f tests/自举/分词声明形.serica ] && [ -f tests/自举/声明解析.serica ]; then
+  SRC=tests/自举/声明解析.serica
+  D1=/tmp/serica_declshape_$$.txt
+  D2=/tmp/serica_declout_$$.txt
+  if ./serica run tests/自举/分词声明形.serica "$SRC" "$D1" >/dev/null 2>&1 \
+     && ./serica run "$SRC" "$D1" "$D2" >/dev/null 2>&1; then
+    DECL_EXPECT=$(grep -cE '^(设定：|规则：|输出：|循环：|函数：|段结束|汇编：|系统：)' "$SRC")
+    DECL_GOT=$(./serica run "$SRC" "$D1" 2>/dev/null | tail -1)
+    if [ "$DECL_GOT" -eq "$DECL_EXPECT" ]; then
+      echo "selfhost M9 声明解析: 段标签 $DECL_EXPECT / 识别 $DECL_GOT"
+    else echo "selfhost M9 声明解析: FAIL"; fail18=1; fi
+  else echo "selfhost M9 声明解析: FAIL"; fail18=1; fi
+fi
+
+# —— 门禁 19：T-M9-01 Serica lexer 解析全部正例（真自举路径 serica run） ——
+if [ -f "$LEXSRC" ]; then
+  if M9OUT=$(timeout 1500 python3 scripts/acceptance/m9cards.py "$LEXSRC"); then
+    echo "$M9OUT" | head -2 | sed 's/^/T-M9-01: /'
+    MC=$(echo "$M9OUT" | grep '覆盖率' | grep -o '覆盖率 [0-9.]*' | grep -o '[0-9.]*')
+    MP=$(echo "$M9OUT" | grep '覆盖率' | grep -o '精确率 [0-9.]*' | grep -o '[0-9.]*')
+    RF=$(echo "$M9OUT" | grep -o 'run失败 [0-9]*' | grep -o '[0-9]*')
+    if [ "$RF" -eq 0 ] && python3 -c "import sys;sys.exit(0 if float('$MC')>=99.0 and float('$MP')>=98.0 else 1)"; then :; else
+      echo "T-M9-01: FAIL"; fail19=1
+    fi
+  else echo "T-M9-01: FAIL"; fail19=1; fi
+fi
+
+# —— 门禁 20：T-M9-02 Serica parser 段序列 vs Go AST（正例全量） ——
+if [ -f tests/自举/段解析带形.serica ]; then
+  if P2OUT=$(timeout 1500 python3 scripts/acceptance/m9parser.py); then
+    echo "$P2OUT" | grep '段序列一致' | sed 's/^/T-M9-02: /'
+    PC=$(echo "$P2OUT" | grep '段序列一致' | grep -o '一致率 [0-9.]*' | grep -o '[0-9.]*')
+    if python3 -c "import sys;sys.exit(0 if float('$PC')>=94.0 else 1)"; then :; else
+      echo "T-M9-02: FAIL"; fail20=1
+    fi
+  else echo "T-M9-02: FAIL"; fail20=1; fi
 fi
