@@ -1,1886 +1,1913 @@
 {
- "total": 223,
- "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂 ｜ 2026-11-30：补 16 条句式正例（正例/句式/），total 随条目数更正 ｜ 2026-12-02：补 2 条泛型单态化正例（46/47，真单态化 R-SER-145），total 随条目数更正 ｜ 2026-12-03：补 E2033 反例（记录段条目须以标识符开头），total 随条目数更正 ｜ 2026-12-03（第 17 轮）：补 12 条反例（E1003/E1004/E2001/E2002/E2004/E2016/E2018/E2022/E2024/E2027/E2028/E2038），其中 E2038 是 R-SER-169 新登记的兜底码；total 随条目数更正 ｜ 2026-12-03（第 17 轮续）：E2006 落地（§1.6.5 上限 16），从预留码转为实现 ｜ 2026-12-03（第 18 轮）：E2039 加解锁配对检查落地（§1.11.4），补 3 条反例 ｜ 2026-12-03（第 22 轮）：E2040 文本取下标拦截（修 Go 后端把文本当列表的崩） ｜ 2026-12-03（第 43 轮）：补 E2038/E2039 反例各 1 条（上一轮建了文件但漏登记 cases.json，是把「条目数没变」当成了「没变化」） ｜ 2026-12-03（第 50 轮）：补 E3006 内置成员名反例",
- "层序": [
-  "词法",
-  "语法",
-  "名字",
-  "类型",
-  "语义"
- ],
- "正例": [
-  {
-   "id": "lex-001",
-   "kind": "lex",
-   "file": "../示例/加法.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-002",
-   "kind": "lex",
-   "file": "../示例/奇偶.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-003",
-   "kind": "lex",
-   "file": "../示例/累加.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-004",
-   "kind": "lex",
-   "file": "../示例/找最大.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-005",
-   "kind": "lex",
-   "file": "../示例/斐波那契.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-006",
-   "kind": "lex",
-   "file": "../示例/学生成绩.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-007",
-   "kind": "lex",
-   "file": "../示例/栈.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-008",
-   "kind": "lex",
-   "file": "../示例/并发计数.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-009",
-   "kind": "lex",
-   "file": "../示例/文本处理.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "lex-010",
-   "kind": "lex",
-   "file": "正例/全词.serica",
-   "expect": "ok",
-   "layer": "词法",
-   "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
-  },
-  {
-   "id": "parse-001",
-   "kind": "parse",
-   "file": "../示例/加法.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-002",
-   "kind": "parse",
-   "file": "../示例/奇偶.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-003",
-   "kind": "parse",
-   "file": "../示例/累加.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-004",
-   "kind": "parse",
-   "file": "../示例/找最大.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-005",
-   "kind": "parse",
-   "file": "../示例/斐波那契.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-006",
-   "kind": "parse",
-   "file": "../示例/学生成绩.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-007",
-   "kind": "parse",
-   "file": "../示例/栈.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-008",
-   "kind": "parse",
-   "file": "../示例/并发计数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-009",
-   "kind": "parse",
-   "file": "../示例/文本处理.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "parse-010",
-   "kind": "parse",
-   "file": "正例/全词.serica",
-   "expect": "ok",
-   "layer": "词法",
-   "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
-  },
-  {
-   "id": "check-001",
-   "kind": "check",
-   "file": "../示例/加法.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-002",
-   "kind": "check",
-   "file": "../示例/奇偶.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-003",
-   "kind": "check",
-   "file": "../示例/累加.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-004",
-   "kind": "check",
-   "file": "../示例/找最大.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-005",
-   "kind": "check",
-   "file": "../示例/斐波那契.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-006",
-   "kind": "check",
-   "file": "../示例/学生成绩.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-007",
-   "kind": "check",
-   "file": "../示例/栈.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-008",
-   "kind": "check",
-   "file": "../示例/并发计数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-009",
-   "kind": "check",
-   "file": "../示例/文本处理.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "check-010",
-   "kind": "check",
-   "file": "正例/全词.serica",
-   "expect": "ok",
-   "layer": "词法",
-   "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
-  },
-  {
-   "id": "err-001",
-   "kind": "error",
-   "file": "反例/01_比较词封闭.serica",
-   "expect": "error",
-   "error_contains": "词表外",
-   "layer": "语法",
-   "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
-   "error_code": "E2023"
-  },
-  {
-   "id": "err-002",
-   "kind": "error",
-   "file": "反例/02_文言单字.serica",
-   "expect": "error",
-   "error_contains": "词表外",
-   "layer": "语法",
-   "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
-   "error_code": "E2023"
-  },
-  {
-   "id": "err-003",
-   "kind": "error",
-   "file": "反例/03_表外词.serica",
-   "expect": "error",
-   "error_contains": "词表外",
-   "layer": "语法",
-   "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
-   "error_code": "E2023"
-  },
-  {
-   "id": "err-004",
-   "kind": "error",
-   "file": "反例/04_文本长度.serica",
-   "expect": "error",
-   "error_contains": "字段不存在",
-   "layer": "名字",
-   "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
-   "error_code": "E3009"
-  },
-  {
-   "id": "err-005",
-   "kind": "error",
-   "file": "反例/05_表达式括号.serica",
-   "expect": "error",
-   "error_contains": "括号",
-   "layer": "语法",
-   "error_code": "E2022"
-  },
-  {
-   "id": "err-006",
-   "kind": "error",
-   "file": "反例/06_逻辑混用.serica",
-   "expect": "error",
-   "error_contains": "并且",
-   "layer": "语法",
-   "error_code": "E2012"
-  },
-  {
-   "id": "err-007",
-   "kind": "error",
-   "file": "反例/07_条件缺否则.serica",
-   "expect": "error",
-   "error_contains": "否则",
-   "layer": "语法",
-   "error_code": "E2005"
-  },
-  {
-   "id": "err-008",
-   "kind": "error",
-   "file": "反例/08_半角等号.serica",
-   "expect": "error",
-   "error_contains": "半角",
-   "layer": "语法",
-   "error_code": "E1002"
-  },
-  {
-   "id": "err-009",
-   "kind": "error",
-   "file": "反例/09_出现空格.serica",
-   "expect": "error",
-   "error_contains": "空格",
-   "layer": "语法",
-   "error_code": "E1002"
-  },
-  {
-   "id": "err-010",
-   "kind": "error",
-   "file": "反例/10_索引零.serica",
-   "expect": "error",
-   "error_contains": "从 1",
-   "layer": "语义",
-   "error_code": "E5001"
-  },
-  {
-   "id": "err-011",
-   "kind": "error",
-   "file": "反例/11_常量除零.serica",
-   "expect": "error",
-   "error_contains": "除零",
-   "layer": "语义",
-   "error_code": "E5002"
-  },
-  {
-   "id": "err-012",
-   "kind": "error",
-   "file": "反例/12_跳出句位置错.serica",
-   "expect": "error",
-   "error_contains": "停止循环",
-   "layer": "语法",
-   "error_code": "E2029"
-  },
-  {
-   "id": "err-013",
-   "kind": "error",
-   "file": "反例/13_匹配缺其他.serica",
-   "expect": "error",
-   "error_contains": "其他",
-   "layer": "类型",
-   "error_code": "E2036"
-  },
-  {
-   "id": "err-014",
-   "kind": "error",
-   "file": "反例/14_文章层取地址.serica",
-   "expect": "error",
-   "error_contains": "文章层",
-   "layer": "语义",
-   "error_code": "E5003"
-  },
-  {
-   "id": "err-015",
-   "kind": "error",
-   "file": "反例/15_文章层指针.serica",
-   "expect": "error",
-   "error_contains": "文章层",
-   "layer": "语义",
-   "error_code": "E5003"
-  },
-  {
-   "id": "err-016",
-   "kind": "error",
-   "file": "反例/16_共享量未加锁.serica",
-   "expect": "error",
-   "error_contains": "加锁",
-   "layer": "语义",
-   "error_code": "E5004"
-  },
-  {
-   "id": "err-017",
-   "kind": "error",
-   "file": "反例/17_尝试缺捕获.serica",
-   "expect": "error",
-   "error_contains": "出错",
-   "layer": "语法",
-   "error_code": "E2009"
-  },
-  {
-   "id": "err-018",
-   "kind": "error",
-   "file": "反例/18_隐式窄化.serica",
-   "expect": "error",
-   "error_contains": "隐式窄化",
-   "layer": "类型",
-   "error_code": "E4002",
-   "note": "窄化是类型不符的更具体情形，只报 E4002（ERRORS R-SER-154）"
-  },
-  {
-   "id": "err-019",
-   "kind": "error",
-   "file": "反例/19_函数写篇级名.serica",
-   "expect": "error",
-   "error_contains": "不得写",
-   "layer": "语义",
-   "error_code": "E5005"
-  },
-  {
-   "id": "err-020",
-   "kind": "error",
-   "file": "反例/20_文章层汇编.serica",
-   "expect": "error",
-   "error_contains": "系统",
-   "layer": "语法",
-   "error_code": "E2019"
-  },
-  {
-   "id": "err-021",
-   "kind": "error",
-   "file": "反例/21_跨篇缺前缀.serica",
-   "expect": "error",
-   "error_contains": "前缀",
-   "layer": "名字",
-   "error_code": "E3008"
-  },
-  {
-   "id": "err-022",
-   "kind": "error",
-   "file": "反例/22_构造缺字段名.serica",
-   "expect": "error",
-   "error_contains": "字段",
-   "layer": "语法",
-   "error_code": "E2017"
-  },
-  {
-   "id": "err-023",
-   "kind": "error",
-   "file": "反例/23_枚举重复.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "layer": "名字",
-   "error_code": "E3010"
-  },
-  {
-   "id": "err-024",
-   "kind": "error",
-   "file": "反例/24_类型别名无目标.serica",
-   "expect": "error",
-   "error_contains": "类型",
-   "layer": "语法",
-   "error_code": "E2015"
-  },
-  {
-   "id": "err-025",
-   "kind": "error",
-   "file": "反例/25_容器段未收束.serica",
-   "expect": "error",
-   "error_contains": "段结束",
-   "layer": "语法",
-   "error_code": "E2015"
-  },
-  {
-   "id": "err-026",
-   "kind": "error",
-   "file": "反例/26_未加锁改共享量.serica",
-   "expect": "error",
-   "error_contains": "加锁",
-   "layer": "语义",
-   "error_code": "E5004"
-  },
-  {
-   "id": "err-027",
-   "kind": "error",
-   "file": "反例/27_文章层易变.serica",
-   "expect": "error",
-   "error_contains": "文章层",
-   "layer": "语义",
-   "error_code": "E5003"
-  },
-  {
-   "id": "err-028",
-   "kind": "error",
-   "file": "反例/28_输出顿号缺项.serica",
-   "expect": "error",
-   "error_contains": "输出",
-   "layer": "语法",
-   "error_code": "E2015"
-  },
-  {
-   "id": "err-029",
-   "kind": "error",
-   "file": "反例/29_注释无句号.serica",
-   "expect": "error",
-   "error_contains": "注释",
-   "layer": "语法",
-   "跳过": "规格冲突：§1.4.5 未要求注释以句号收，而 §1.20 #29 要求；正例 正例/全词.serica:41,44 的注释无句号且必须通过 → 交人决（TODO）",
-   "error_code": "E1006"
-  },
-  {
-   "id": "err-030",
-   "kind": "error",
-   "file": "反例/30_两行篇名.serica",
-   "expect": "error",
-   "error_contains": "篇名",
-   "layer": "语法",
-   "error_code": "E2004"
-  },
-  {
-   "id": "err-031",
-   "kind": "error",
-   "file": "反例/31_段序错.serica",
-   "expect": "error",
-   "error_contains": "段序",
-   "layer": "语法",
-   "error_code": "E2001"
-  },
-  {
-   "id": "err-032",
-   "kind": "error",
-   "file": "反例/32_遮蔽.serica",
-   "expect": "error",
-   "error_contains": "同名",
-   "layer": "名字",
-   "error_code": "E3003"
-  },
-  {
-   "id": "err-033",
-   "kind": "error",
-   "file": "反例/33_表达式括号.serica",
-   "expect": "error",
-   "error_contains": "括号",
-   "layer": "语法",
-   "error_code": "E2022"
-  },
-  {
-   "id": "err-034",
-   "kind": "error",
-   "file": "反例/34_标识符含字母.serica",
-   "expect": "error",
-   "error_contains": "字母",
-   "layer": "语法",
-   "error_code": "E1009"
-  },
-  {
-   "id": "err-035",
-   "kind": "error",
-   "file": "反例/35_标识符含词表词.serica",
-   "expect": "error",
-   "error_contains": "词表",
-   "layer": "语法",
-   "error_code": "E1012"
-  },
-  {
-   "id": "err-036",
-   "kind": "error",
-   "file": "反例/36_分支内嵌条件.serica",
-   "expect": "error",
-   "error_contains": "条件",
-   "layer": "语法",
-   "error_code": "E2007"
-  },
-  {
-   "id": "err-037",
-   "kind": "error",
-   "file": "反例/37_嵌套超限.serica",
-   "expect": "error",
-   "error_contains": "超过",
-   "layer": "语法",
-   "error_code": "E2003"
-  },
-  {
-   "id": "err-038",
-   "kind": "error",
-   "file": "反例/38_匹配内写循环.serica",
-   "expect": "error",
-   "error_contains": "循环",
-   "layer": "语法",
-   "error_code": "E2008"
-  },
-  {
-   "id": "err-039",
-   "kind": "error",
-   "file": "反例/39_收尾内返回.serica",
-   "expect": "error",
-   "error_contains": "返回",
-   "layer": "语法",
-   "error_code": "E2010"
-  },
-  {
-   "id": "err-040",
-   "kind": "error",
-   "file": "反例/40_情形段体空.serica",
-   "expect": "error",
-   "error_contains": "至少",
-   "layer": "语法",
-   "error_code": "E2021"
-  },
-  {
-   "id": "err-041",
-   "kind": "error",
-   "file": "反例/41_接收误用.serica",
-   "expect": "error",
-   "error_contains": "接收",
-   "layer": "语法",
-   "error_code": "E2030"
-  },
-  {
-   "id": "err-042",
-   "kind": "error",
-   "file": "反例/42_缩进.serica",
-   "expect": "error",
-   "error_contains": "缩进",
-   "layer": "语法",
-   "error_code": "E1001"
-  },
-  {
-   "id": "err-043",
-   "kind": "error",
-   "file": "反例/43_缺右操作数.serica",
-   "expect": "error",
-   "error_contains": "操作",
-   "layer": "语法",
-   "error_code": "E2013"
-  },
-  {
-   "id": "err-044",
-   "kind": "error",
-   "file": "反例/44_参数缺标注.serica",
-   "expect": "error",
-   "error_contains": "标注",
-   "layer": "语法",
-   "error_code": "E2028"
-  },
-  {
-   "id": "err-045",
-   "kind": "error",
-   "file": "反例/45_约束不足.serica",
-   "expect": "error",
-   "error_contains": "约束",
-   "layer": "类型",
-   "error_code": "E4005"
-  },
-  {
-   "id": "err-046",
-   "kind": "error",
-   "file": "反例/46_空列表无标注.serica",
-   "expect": "error",
-   "error_contains": "空列表",
-   "layer": "类型",
-   "error_code": "E4003"
-  },
-  {
-   "id": "err-047",
-   "kind": "error",
-   "file": "反例/47_情形重复.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "layer": "语法",
-   "error_code": "E2020"
-  },
-  {
-   "id": "err-048",
-   "kind": "error",
-   "file": "反例/48_汇编结束重复.serica",
-   "expect": "error",
-   "error_contains": "标识符",
-   "layer": "语法",
-   "note": "§1.4.6：`汇编结束。` 后的内容按普通 Serica 解析（提前终止），`mov` 不是合法标识符",
-   "error_code": "E1009"
-  },
-  {
-   "id": "err-104",
-   "kind": "error",
-   "file": "反例/101_汇编段多余结束.serica",
-   "expect": "error",
-   "error_contains": "词表外",
-   "layer": "语法",
-   "note": "§1.4.6：汇编段内不得再出现 `汇编结束。`（第一个就终止，多出来的落到语句层）",
-   "error_code": "E2023"
-  },
-  {
-   "id": "err-049",
-   "kind": "error",
-   "file": "反例/49_输出段重复.serica",
-   "expect": "error",
-   "error_contains": "输出",
-   "layer": "语法",
-   "error_code": "E2015"
-  },
-  {
-   "id": "err-050",
-   "kind": "error",
-   "file": "反例/50_例名不符.serica",
-   "expect": "error",
-   "error_contains": "例",
-   "layer": "语法",
-   "error_code": "E2016"
-  },
-  {
-   "id": "err-051",
-   "kind": "error",
-   "file": "反例/51_文本未闭合.serica",
-   "expect": "error",
-   "error_contains": "引号",
-   "layer": "语法",
-   "error_code": "E1005"
-  },
-  {
-   "id": "err-052",
-   "kind": "error",
-   "file": "反例/52_注释未闭合.serica",
-   "expect": "error",
-   "error_contains": "括号",
-   "layer": "语法",
-   "error_code": "E1006"
-  },
-  {
-   "id": "err-053",
-   "kind": "error",
-   "file": "反例/53_数字格式错误.serica",
-   "expect": "error",
-   "error_contains": "数字",
-   "layer": "语法",
-   "error_code": "E1007"
-  },
-  {
-   "id": "err-054",
-   "kind": "error",
-   "file": "反例/54_汇编未收束.serica",
-   "expect": "error",
-   "error_contains": "汇编",
-   "layer": "语法",
-   "error_code": "E1010"
-  },
-  {
-   "id": "err-055",
-   "kind": "error",
-   "file": "反例/55_标识符数字开头.serica",
-   "expect": "error",
-   "error_contains": "标识",
-   "layer": "语法",
-   "error_code": "E1008"
-  },
-  {
-   "id": "err-056",
-   "kind": "error",
-   "file": "反例/56_泛型递归.serica",
-   "expect": "error",
-   "error_contains": "递归",
-   "layer": "类型",
-   "error_code": "E4004"
-  },
-  {
-   "id": "err-057",
-   "kind": "error",
-   "file": "反例/57_定长数组无长度.serica",
-   "expect": "error",
-   "error_contains": "长度",
-   "layer": "语法",
-   "error_code": "E2032"
-  },
-  {
-   "id": "err-058",
-   "kind": "error",
-   "file": "反例/58_带标签类型多成员.serica",
-   "expect": "error",
-   "error_contains": "恰好",
-   "layer": "类型",
-   "error_code": "E4013"
-  },
-  {
-   "id": "err-060",
-   "kind": "error",
-   "file": "反例/60_并行段非赋值.serica",
-   "expect": "error",
-   "error_contains": "赋值",
-   "layer": "语义",
-   "error_code": "E2037"
-  },
-  {
-   "id": "sent-01",
-   "kind": "parse",
-   "file": "正例/句式/01_赋值.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-02",
-   "kind": "parse",
-   "file": "正例/句式/02_带类型赋值.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-03",
-   "kind": "parse",
-   "file": "正例/句式/03_如果否则.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-04",
-   "kind": "parse",
-   "file": "正例/句式/04_多句分支.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-05",
-   "kind": "parse",
-   "file": "正例/句式/05_跳出.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-06",
-   "kind": "parse",
-   "file": "正例/句式/06_返回.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-07",
-   "kind": "parse",
-   "file": "正例/句式/07_抛出.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-08",
-   "kind": "parse",
-   "file": "正例/句式/08_函数段.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-09",
-   "kind": "parse",
-   "file": "正例/句式/09_通用.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-10",
-   "kind": "parse",
-   "file": "正例/句式/10_列表.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-11",
-   "kind": "parse",
-   "file": "正例/句式/11_数组项.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-12",
-   "kind": "parse",
-   "file": "正例/句式/12_匹配.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-13",
-   "kind": "parse",
-   "file": "正例/句式/13_记录构造.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-14",
-   "kind": "parse",
-   "file": "正例/句式/14_调用.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-15",
-   "kind": "parse",
-   "file": "正例/句式/15_注释.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "sent-16",
-   "kind": "parse",
-   "file": "正例/句式/16_汇编结束.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "err-061",
-   "kind": "error",
-   "file": "反例/61_参数重复.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "error_code": "E3002",
-   "layer": "名字"
-  },
-  {
-   "id": "err-062",
-   "kind": "error",
-   "file": "反例/62_篇级重名.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "error_code": "E3002",
-   "layer": "名字"
-  },
-  {
-   "id": "err-063",
-   "kind": "error",
-   "file": "反例/64_未定义名.serica",
-   "expect": "error",
-   "error_contains": "未定义",
-   "error_code": "E3007",
-   "layer": "名字"
-  },
-  {
-   "id": "err-064",
-   "kind": "error",
-   "file": "反例/65_记录字段重复.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "error_code": "E3002",
-   "layer": "名字"
-  },
-  {
-   "id": "err-065",
-   "kind": "error",
-   "file": "反例/67_先用后定义.serica",
-   "expect": "error",
-   "error_contains": "未定义",
-   "error_code": "E3007",
-   "layer": "名字"
-  },
-  {
-   "id": "err-066",
-   "kind": "error",
-   "file": "反例/68_联合成员重名.serica",
-   "expect": "error",
-   "error_contains": "重复",
-   "error_code": "E3002",
-   "layer": "名字"
-  },
-  {
-   "id": "err-067",
-   "kind": "error",
-   "file": "反例/69_条件非真假.serica",
-   "expect": "error",
-   "error_contains": "条件必须",
-   "error_code": "E4006",
-   "layer": "类型"
-  },
-  {
-   "id": "err-068",
-   "kind": "error",
-   "file": "反例/70_类型不符.serica",
-   "expect": "error",
-   "error_contains": "类型不符",
-   "error_code": "E4001",
-   "layer": "类型"
-  },
-  {
-   "id": "err-069",
-   "kind": "error",
-   "file": "反例/71_成员名不属于.serica",
-   "expect": "error",
-   "error_contains": "成员名不属于",
-   "error_code": "E4012",
-   "layer": "类型"
-  },
-  {
-   "id": "err-070",
-   "kind": "error",
-   "file": "反例/72_构造重复字段.serica",
-   "expect": "error",
-   "error_contains": "重复字段",
-   "error_code": "E4016",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-01",
-   "kind": "parse",
-   "file": "正例/特性/26_联合匹配.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-02",
-   "kind": "parse",
-   "file": "正例/特性/42_可选类型.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-03",
-   "kind": "parse",
-   "file": "正例/特性/43_成败类型.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-04",
-   "kind": "parse",
-   "file": "正例/特性/38_类型别名.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-05",
-   "kind": "parse",
-   "file": "正例/特性/15_定长数组定量.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "type-ok-06",
-   "kind": "parse",
-   "file": "正例/特性/30_泛型可比较.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "err-071",
-   "kind": "error",
-   "file": "反例/73_数组下标越界.serica",
-   "expect": "error",
-   "error_contains": "越界",
-   "layer": "类型",
-   "error_code": "E5009"
-  },
-  {
-   "id": "pos-001",
-   "kind": "positive",
-   "file": "正例/特性/01_整数与小数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-002",
-   "kind": "positive",
-   "file": "正例/特性/02_取余.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-003",
-   "kind": "positive",
-   "file": "正例/特性/03_按位与或异或.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-004",
-   "kind": "positive",
-   "file": "正例/特性/04_位移.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-005",
-   "kind": "positive",
-   "file": "正例/特性/05_取反与负.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-006",
-   "kind": "positive",
-   "file": "正例/特性/06_优先级.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-007",
-   "kind": "positive",
-   "file": "正例/特性/07_六个比较词.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-008",
-   "kind": "positive",
-   "file": "正例/特性/08_逻辑并且.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-009",
-   "kind": "positive",
-   "file": "正例/特性/09_逻辑或者.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-010",
-   "kind": "positive",
-   "file": "正例/特性/10_不是.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-011",
-   "kind": "positive",
-   "file": "正例/特性/11_只要循环.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-012",
-   "kind": "positive",
-   "file": "正例/特性/12_列表项数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-013",
-   "kind": "positive",
-   "file": "正例/特性/13_列表增删插.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-014",
-   "kind": "positive",
-   "file": "正例/特性/14_定长数组字面量.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-015",
-   "kind": "positive",
-   "file": "正例/特性/16_数组第项赋值.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-016",
-   "kind": "positive",
-   "file": "正例/特性/17_字符单字符.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-017",
-   "kind": "positive",
-   "file": "正例/特性/18_字符码点.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-018",
-   "kind": "positive",
-   "file": "正例/特性/19_布尔与零值.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-019",
-   "kind": "positive",
-   "file": "正例/特性/20_文本连接.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-020",
-   "kind": "positive",
-   "file": "正例/特性/21_截取.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-021",
-   "kind": "positive",
-   "file": "正例/特性/22_文本字数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-022",
-   "kind": "positive",
-   "file": "正例/特性/23_类型转换.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-023",
-   "kind": "positive",
-   "file": "正例/特性/24_记录构造.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-024",
-   "kind": "positive",
-   "file": "正例/特性/25_枚举匹配.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-025",
-   "kind": "positive",
-   "file": "正例/特性/27_尝试出错收尾.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-026",
-   "kind": "positive",
-   "file": "正例/特性/28_抛出文本.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-027",
-   "kind": "positive",
-   "file": "正例/特性/29_函数多参数.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-028",
-   "kind": "positive",
-   "file": "正例/特性/31_锁与加解锁.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-029",
-   "kind": "positive",
-   "file": "正例/特性/32_线程创建等待.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-030",
-   "kind": "positive",
-   "file": "正例/特性/33_通道收发.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-031",
-   "kind": "positive",
-   "file": "正例/特性/34_并行两路.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-032",
-   "kind": "positive",
-   "file": "正例/特性/35_系统内存.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-033",
-   "kind": "positive",
-   "file": "正例/特性/36_汇编无操作.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-034",
-   "kind": "positive",
-   "file": "正例/特性/37_常数段.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-035",
-   "kind": "positive",
-   "file": "正例/特性/39_设定与导出.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-036",
-   "kind": "positive",
-   "file": "正例/特性/40_注释.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-037",
-   "kind": "positive",
-   "file": "正例/特性/41_零值.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-038",
-   "kind": "positive",
-   "file": "正例/特性/44_导入段.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "pos-039",
-   "kind": "positive",
-   "file": "正例/特性/45_多段组合.serica",
-   "expect": "ok",
-   "layer": "语法"
-  },
-  {
-   "id": "gen-ok-01",
-   "kind": "parse",
-   "file": "正例/特性/46_泛型文本实例.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "gen-ok-02",
-   "kind": "parse",
-   "file": "正例/特性/47_泛型小数实例.serica",
-   "expect": "ok",
-   "layer": "类型"
-  },
-  {
-   "id": "err-072",
-   "kind": "error",
-   "file": "反例/93_记录条目非标识符.serica",
-   "expect": "error",
-   "error_contains": "记录段条目须以标识符开头",
-   "layer": "语法",
-   "note": "§5.1 一规则一文件（S-080）；由 spec/semantics 登记",
-   "error_code": "E2033"
-  },
-  {
-   "id": "err-073",
-   "kind": "error",
-   "file": "反例/100_缺少句号.serica",
-   "expect": "error",
-   "error_contains": "缺少句号",
-   "layer": "语法",
-   "note": "§1.4.5 每条语句以句号收",
-   "error_code": "E2024"
-  },
-  {
-   "id": "err-074",
-   "kind": "error",
-   "file": "反例/101_篇名缺失.serica",
-   "expect": "error",
-   "error_contains": "篇名缺失",
-   "layer": "语法",
-   "note": "§1.3 文件必须以《篇名》开头",
-   "error_code": "E2004"
-  },
-  {
-   "id": "err-075",
-   "kind": "error",
-   "file": "反例/102_类型标注缺失.serica",
-   "expect": "error",
-   "error_contains": "缺少类型标注",
-   "layer": "语法",
-   "note": "§1.5.6 名〈类型〉",
-   "error_code": "E2028"
-  },
-  {
-   "id": "err-076",
-   "kind": "error",
-   "file": "反例/103_表达式无法解析.serica",
-   "expect": "error",
-   "error_contains": "无法解析表达式",
-   "layer": "语法",
-   "note": "§1.7 表达式",
-   "error_code": "E2022"
-  },
-  {
-   "id": "err-077",
-   "kind": "error",
-   "file": "反例/104_无法识别的段.serica",
-   "expect": "error",
-   "error_contains": "无法识别的段",
-   "layer": "语法",
-   "note": "§1.5 段标签封闭",
-   "error_code": "E2002"
-  },
-  {
-   "id": "err-078",
-   "kind": "error",
-   "file": "反例/105_类型引用缺失.serica",
-   "expect": "error",
-   "error_contains": "类型引用缺失",
-   "layer": "语法",
-   "note": "§1.8.4 类型标注",
-   "error_code": "E2018"
-  },
-  {
-   "id": "err-079",
-   "kind": "error",
-   "file": "反例/106_半角逗号.serica",
-   "expect": "error",
-   "error_contains": "半角字符",
-   "layer": "语法",
-   "note": "§1.4.2 全角符号",
-   "error_code": "E1003"
-  },
-  {
-   "id": "err-080",
-   "kind": "error",
-   "file": "反例/107_段序错误.serica",
-   "expect": "error",
-   "error_contains": "段序错误",
-   "layer": "语法",
-   "note": "§1.5.3 段序",
-   "error_code": "E2001"
-  },
-  {
-   "id": "err-081",
-   "kind": "error",
-   "file": "反例/108_符号表外符号.serica",
-   "expect": "error",
-   "error_contains": "不在符号表",
-   "layer": "语法",
-   "note": "§1.2 13 类符号",
-   "error_code": "E1004"
-  },
-  {
-   "id": "err-082",
-   "kind": "error",
-   "file": "反例/109_输出段非最后.serica",
-   "expect": "error",
-   "error_contains": "输出段必须是最后一段",
-   "layer": "语法",
-   "note": "§1.5.3 段序",
-   "error_code": "E2027"
-  },
-  {
-   "id": "err-083",
-   "kind": "error",
-   "file": "反例/111_例段不符.serica",
-   "expect": "error",
-   "error_contains": "例段不符",
-   "layer": "语法",
-   "note": "§1.5.8 例段",
-   "error_code": "E2016"
-  },
-  {
-   "id": "err-084",
-   "kind": "error",
-   "file": "反例/112_参数非标识符.serica",
-   "expect": "error",
-   "error_contains": "参数须以标识符开头",
-   "layer": "语法",
-   "note": "R-SER-169 兜底码修法",
-   "error_code": "E2038"
-  },
-  {
-   "id": "err-085",
-   "kind": "error",
-   "file": "反例/113_并行段超上限.serica",
-   "expect": "error",
-   "error_contains": "并行段条目超过",
-   "layer": "语义",
-   "note": "§1.6.5 段数上限 16（E2006 从预留变实现）",
-   "error_code": "E2006"
-  },
-  {
-   "id": "err-086",
-   "kind": "error",
-   "file": "反例/114_加锁后未解锁.serica",
-   "expect": "error",
-   "error_contains": "加锁后未解锁",
-   "layer": "语义",
-   "note": "§1.11.4 所有路径必须解锁",
-   "error_code": "E2039"
-  },
-  {
-   "id": "err-087",
-   "kind": "error",
-   "file": "反例/115_加锁后提前返回.serica",
-   "expect": "error",
-   "error_contains": "加锁后提前返回未解锁",
-   "layer": "语义",
-   "note": "§1.11.4 提前退出前须解锁",
-   "error_code": "E2039"
-  },
-  {
-   "id": "err-088",
-   "kind": "error",
-   "file": "反例/116_解锁未加锁.serica",
-   "expect": "error",
-   "error_contains": "解锁了没有加锁",
-   "layer": "语义",
-   "note": "§1.11.4 加解锁必须配对",
-   "error_code": "E2039"
-  },
-  {
-   "id": "err-089",
-   "kind": "error",
-   "file": "反例/117_文本取下标.serica",
-   "expect": "error",
-   "error_contains": "文本不能取下标",
-   "layer": "类型",
-   "note": "§1.3.8 第…项 只用于列表/数组",
-   "error_code": "E2040"
-  },
-  {
-   "id": "err-090",
-   "kind": "error",
-   "file": "反例/95_参数无名.serica",
-   "expect": "error",
-   "error_contains": "参数须以标识符开头",
-   "layer": "语法",
-   "note": "§1.5 参数表每项是「名〈类型〉」",
-   "error_code": "E2038"
-  },
-  {
-   "id": "err-091",
-   "kind": "error",
-   "file": "反例/96_锁未解.serica",
-   "expect": "error",
-   "error_contains": "加锁后未解锁",
-   "layer": "语义",
-   "note": "§1.11.4 所有路径必须解锁",
-   "error_code": "E2039"
-  },
-  {
-   "id": "err-092",
-   "kind": "error",
-   "file": "反例/98_内置成员名.serica",
-   "expect": "error",
-   "error_contains": "内置名",
-   "layer": "名字",
-   "note": "§1.9.6 第 2 条：有值/无值/成功/失败 不得当标识符",
-   "error_code": "E3006"
-  },
-  {
-   "id": "ok-093",
-   "kind": "ok",
-   "file": "正例/文本情形.serica",
-   "expect": "ok",
-   "note": "§1.6.3 文本字面量作情形值（`情形「甲」`）；修复前被当成员名（R-SER-200）"
-  },
-  {
-   "id": "ok-094",
-   "kind": "ok",
-   "file": "正例/真假情形.serica",
-   "expect": "ok",
-   "note": "§1.6.3 布尔作情形值（`情形真`）；修复前 go/rust 编译失败（R-SER-201）"
-  },
-  {
-   "id": "err-094",
-   "kind": "error",
-   "file": "反例/114_纯函数读篇级名.serica",
-   "expect": "error",
-   "error_contains": "不得读篇级可变名",
-   "layer": "语义",
-   "note": "§1.16 规则 6：函数体不读篇级可变名；写的那半早有 E5005",
-   "error_code": "E5006"
-  },
-  {
-   "id": "err-095",
-   "kind": "error",
-   "file": "反例/115_字符多字.serica",
-   "expect": "error",
-   "error_contains": "字符字面量必须恰一个标量值",
-   "layer": "语义",
-   "note": "§1.20 反例 60 / §1.16 规则 28；修复前静默退化成函数调用",
-   "error_code": "E4008"
-  },
-  {
-   "id": "err-096",
-   "kind": "error",
-   "file": "反例/116_带标签反例54.serica",
-   "expect": "error",
-   "error_contains": "构造带标签类型必须写成员名",
-   "layer": "类型",
-   "note": "带标签类型 §1.20",
-   "error_code": "E4013"
-  },
-  {
-   "id": "err-097",
-   "kind": "error",
-   "file": "反例/116_带标签反例55.serica",
-   "expect": "error",
-   "error_contains": "带标签类型必须恰好一个成员",
-   "layer": "类型",
-   "note": "带标签类型 §1.20",
-   "error_code": "E4013"
-  },
-  {
-   "id": "err-098",
-   "kind": "error",
-   "file": "反例/116_带标签反例56.serica",
-   "expect": "error",
-   "error_contains": "带标签类型必须恰好一个成员",
-   "layer": "类型",
-   "note": "带标签类型 §1.20",
-   "error_code": "E4013"
-  },
-  {
-   "id": "err-099",
-   "kind": "error",
-   "file": "反例/116_带标签反例57.serica",
-   "expect": "error",
-   "error_contains": "成员名不属于该类型",
-   "layer": "类型",
-   "note": "带标签类型 §1.20",
-   "error_code": "E4012"
-  },
-  {
-   "id": "err-100",
-   "kind": "error",
-   "file": "反例/116_带标签反例58.serica",
-   "expect": "error",
-   "error_contains": "联合段条目须以标识符开头",
-   "layer": "语义",
-   "note": "带标签类型 §1.20",
-   "error_code": "E2033"
-  },
-  {
-   "id": "err-101",
-   "kind": "error",
-   "file": "反例/116_带标签反例59.serica",
-   "expect": "error",
-   "error_contains": "匹配段缺少",
-   "layer": "类型",
-   "note": "带标签类型 §1.20",
-   "error_code": "E2036"
-  },
-  {
-   "id": "ok-r9",
-   "kind": "type",
-   "file": "正例/特性/44_规则9可省其他.serica",
-   "expect": "ok",
-   "layer": "类型",
-   "note": "规则 9：可选列全成员可省其他"
-  },
-  {
-   "id": "err-102",
-   "kind": "error",
-   "file": "反例/99_原子目标类型.serica",
-   "expect": "error",
-   "error_contains": "原子操作只用于",
-   "layer": "类型",
-   "note": "原子操作 §1.11.6",
-   "error_code": "E4019"
-  },
-  {
-   "id": "err-103",
-   "kind": "error",
-   "file": "反例/100_类型别名无目标.serica",
-   "expect": "error",
-   "error_contains": "类型别名",
-   "layer": "语法",
-   "note": "§1.19 反例 24：别名必须写目标类型",
-   "error_code": "E2035"
-  },
-  {
-   "id": "ok-r11",
-   "kind": "type",
-   "file": "正例/特性/46_系统段与汇编.serica",
-   "expect": "ok",
-   "layer": "类型",
-   "note": "§1.4.6/§1.15：系统段段体是篇级前置语句，汇编段原样嵌入产物"
-  },
-  {
-   "id": "ok-r10",
-   "kind": "type",
-   "file": "正例/特性/45_类型别名.serica",
-   "expect": "ok",
-   "layer": "类型",
-   "note": "§1.3.1 `类型：` 段：`类型：标识〈目标〉。`"
-  },
-  {
-   "id": "lex-201",
-   "kind": "lex",
-   "file": "正例/特性/41_合法标识符.serica",
-   "expect": "ok",
-   "layer": "词法"
-  },
-  {
-   "id": "err-105",
-   "kind": "error",
-   "file": "反例/115_符号表外.serica",
-   "expect": "error",
-   "error_contains": "不在符号表",
-   "layer": "词法",
-   "note": "`〓` 不在 13 类符号内",
-   "error_code": "E1004"
-  },
-  {
-   "id": "err-106",
-   "kind": "error",
-   "file": "反例/116_缺类型标注.serica",
-   "expect": "error",
-   "error_contains": "缺少类型标注",
-   "layer": "语法",
-   "note": "`设定：甲。` 缺 `〈类型〉`（§1.5.6）",
-   "error_code": "E2028"
-  },
-  {
-   "id": "err-107",
-   "kind": "error",
-   "file": "反例/117_无法识别的段.serica",
-   "expect": "error",
-   "error_contains": "无法识别的段",
-   "layer": "语法",
-   "note": "`神秘：` 不是段标签（段标签 28 个封版，§1.5）",
-   "error_code": "E2002"
-  },
-  {
-   "id": "err-108",
-   "kind": "error",
-   "file": "反例/118_篇名缺失.serica",
-   "expect": "error",
-   "error_contains": "篇名缺失",
-   "layer": "语法",
-   "note": "文件必须以《篇名》开头（§1.3）",
-   "error_code": "E2004"
-  },
-  {
-   "id": "err-109",
-   "kind": "error",
-   "file": "反例/119_并行段超上限.serica",
-   "expect": "error",
-   "error_contains": "并行段条目超过",
-   "layer": "语义",
-   "note": "并行段上限 16 条，防误写建上千线程（§1.6.5）",
-   "error_code": "E2006"
-  },
-  {
-   "id": "err-110",
-   "kind": "error",
-   "file": "反例/120_匹配段内容非法.serica",
-   "expect": "error",
-   "error_contains": "匹配段内只允许",
-   "layer": "语法",
-   "note": "匹配段只收「情形」「其他」子段（§1.6.4）",
-   "error_code": "E2008"
-  },
-  {
-   "id": "err-111",
-   "kind": "error",
-   "file": "反例/121_无法解析表达式.serica",
-   "expect": "error",
-   "error_contains": "无法解析表达式",
-   "layer": "语法",
-   "note": "`甲记为乘以。`：`乘以` 是二元词，不能当项（§1.7）",
-   "error_code": "E2022"
-  },
-  {
-   "id": "err-112",
-   "kind": "error",
-   "file": "反例/122_类型引用缺失.serica",
-   "expect": "error",
-   "error_contains": "类型引用缺失",
-   "layer": "语法",
-   "note": "`数组` 必须带元素类型，裸 `数组` 无法确定布局（§1.8）",
-   "error_code": "E2018"
-  },
-  {
-   "id": "err-113",
-   "kind": "error",
-   "file": "反例/123_整数小数混算.serica",
-   "expect": "error",
-   "error_contains": "整数与小数不得隐式混算",
-   "layer": "类型",
-   "note": "§1.8.6/§1.8.7 第 3 条：混合运算报错，须显式转换（R-SER-226）",
-   "error_code": "E4021"
-  },
-  {
-   "id": "err-114",
-   "kind": "error",
-   "file": "反例/124_字符标量值越界.serica",
-   "expect": "error",
-   "error_contains": "字符标量值越界",
-   "layer": "语法",
-   "note": "字符是 u32 的 Unicode 标量值，上限 U+10FFFF，代理区 0xD800–0xDFFF 也不合法（§1.8）",
-   "error_code": "E4009"
-  },
-  {
-   "id": "err-115",
-   "kind": "error",
-   "file": "反例/125_载荷类型不符.serica",
-   "expect": "error",
-   "error_contains": "成员载荷类型不符",
-   "layer": "类型",
-   "note": "§1.8.2 编译器检查第 3 条：载荷类型须与成员声明一致（R-SER-229）",
-   "error_code": "E4014"
-  },
-  {
-   "id": "err-202",
-   "kind": "error",
-   "file": "反例/126_标识符含数字.serica",
-   "expect": "error",
-   "error_contains": "E1013",
-   "layer": "名字",
-   "note": "标识符含 ASCII 数字",
-   "error_code": "E1013"
-  },
-  {
-   "id": "err-203",
-   "kind": "error",
-   "file": "反例/127_内置名重定义.serica",
-   "expect": "error",
-   "error_contains": "E3001",
-   "layer": "名字",
-   "note": "内置名不可重定义",
-   "error_code": "E3001"
-  },
-  {
-   "id": "err-204",
-   "kind": "error",
-   "file": "../篇级/128_跨篇未导出.serica",
-   "expect": "error",
-   "error_contains": "E3005",
-   "layer": "链接",
-   "note": "跨篇未导出（篇级诊断）",
-   "error_code": "E3005"
-  },
-  {
-   "id": "err-205",
-   "kind": "error",
-   "file": "../篇级/129_跨篇未导入.serica",
-   "expect": "error",
-   "error_contains": "E3004",
-   "layer": "链接",
-   "note": "跨篇未导入（篇级诊断）",
-   "error_code": "E3004"
-  },
-  {
-   "id": "err-206",
-   "kind": "error",
-   "file": "反例/74_定长数组无长度.serica",
-   "expect": "error",
-   "error_contains": "E4010",
-   "layer": "类型",
-   "note": "定长数组必须有长度",
-   "error_code": "E4010"
-  },
-  {
-   "id": "err-207",
-   "kind": "error",
-   "file": "反例/75_定长数组运行期长度.serica",
-   "expect": "error",
-   "error_contains": "E4011",
-   "layer": "类型",
-   "note": "定长数组长度必须编译期常量",
-   "error_code": "E4011"
-  },
-  {
-   "id": "err-208",
-   "kind": "error",
-   "file": "反例/130_例段非赋值句.serica",
-   "expect": "error",
-   "error_contains": "E2014",
-   "layer": "语法",
-   "note": "例段只允许赋值句",
-   "error_code": "E2014"
-  },
-  {
-   "id": "err-209",
-   "kind": "error",
-   "file": "反例/113_标识符含ASCII数字.serica",
-   "expect": "error",
-   "error_contains": "标识符不得包含 ASCII 字母",
-   "layer": "词法",
-   "note": "§1.4.1 标识符只由汉字与下划线组成；ASCII 字母亦不许（此前只登记了数字那一半）",
-   "error_code": "E1009"
-  },
-  {
-   "id": "err-210",
-   "kind": "error",
-   "file": "反例/114_半角字符.serica",
-   "expect": "error",
-   "error_contains": "半角字符",
-   "layer": "词法",
-   "note": "§1.2.1 全角符号：算式必须写全角 `＋`",
-   "error_code": "E1003"
-  },
-  {
-   "id": "ok-095",
-   "kind": "ok",
-   "file": "正例/注释在句号前.serica",
-   "expect": "ok",
-   "note": "§1.4.5 注释可出现在任何两个 token 之间，含句号前（R-SER-353）"
-  },
-  {
-   "id": "err-146",
-   "kind": "error",
-   "file": "反例/145_孤右括号.serica",
-   "expect": "error",
-   "error_contains": "右括号",
-   "layer": "词法",
-   "note": "孤立 `）`：括号只用于注释，注释内也不写右括号（§1.4.5，R-SER-354）",
-   "error_code": "E2011"
-  }
- ]
+  "total": 226,
+  "note": "total 原声明 120，实际条目 90（60 反例 + 30 正例条目，正例仅 3 种 kind × 10 文件）。已按实测更正，见 ERRORS.md。 ｜ 2026-11-30：01–04 归语法层；29 因 §1.4.5 与 §1.19#29 冲突暂挂 ｜ 2026-11-30：补 16 条句式正例（正例/句式/），total 随条目数更正 ｜ 2026-12-02：补 2 条泛型单态化正例（46/47，真单态化 R-SER-145），total 随条目数更正 ｜ 2026-12-03：补 E2033 反例（记录段条目须以标识符开头），total 随条目数更正 ｜ 2026-12-03（第 17 轮）：补 12 条反例（E1003/E1004/E2001/E2002/E2004/E2016/E2018/E2022/E2024/E2027/E2028/E2038），其中 E2038 是 R-SER-169 新登记的兜底码；total 随条目数更正 ｜ 2026-12-03（第 17 轮续）：E2006 落地（§1.6.5 上限 16），从预留码转为实现 ｜ 2026-12-03（第 18 轮）：E2039 加解锁配对检查落地（§1.11.4），补 3 条反例 ｜ 2026-12-03（第 22 轮）：E2040 文本取下标拦截（修 Go 后端把文本当列表的崩） ｜ 2026-12-03（第 43 轮）：补 E2038/E2039 反例各 1 条（上一轮建了文件但漏登记 cases.json，是把「条目数没变」当成了「没变化」） ｜ 2026-12-03（第 50 轮）：补 E3006 内置成员名反例",
+  "层序": [
+    "词法",
+    "语法",
+    "名字",
+    "类型",
+    "语义"
+  ],
+  "正例": [
+    {
+      "id": "lex-001",
+      "kind": "lex",
+      "file": "../示例/加法.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-002",
+      "kind": "lex",
+      "file": "../示例/奇偶.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-003",
+      "kind": "lex",
+      "file": "../示例/累加.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-004",
+      "kind": "lex",
+      "file": "../示例/找最大.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-005",
+      "kind": "lex",
+      "file": "../示例/斐波那契.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-006",
+      "kind": "lex",
+      "file": "../示例/学生成绩.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-007",
+      "kind": "lex",
+      "file": "../示例/栈.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-008",
+      "kind": "lex",
+      "file": "../示例/并发计数.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-009",
+      "kind": "lex",
+      "file": "../示例/文本处理.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "lex-010",
+      "kind": "lex",
+      "file": "正例/全词.serica",
+      "expect": "ok",
+      "layer": "词法",
+      "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
+    },
+    {
+      "id": "parse-001",
+      "kind": "parse",
+      "file": "../示例/加法.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-002",
+      "kind": "parse",
+      "file": "../示例/奇偶.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-003",
+      "kind": "parse",
+      "file": "../示例/累加.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-004",
+      "kind": "parse",
+      "file": "../示例/找最大.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-005",
+      "kind": "parse",
+      "file": "../示例/斐波那契.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-006",
+      "kind": "parse",
+      "file": "../示例/学生成绩.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-007",
+      "kind": "parse",
+      "file": "../示例/栈.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-008",
+      "kind": "parse",
+      "file": "../示例/并发计数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-009",
+      "kind": "parse",
+      "file": "../示例/文本处理.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "parse-010",
+      "kind": "parse",
+      "file": "正例/全词.serica",
+      "expect": "ok",
+      "layer": "词法",
+      "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
+    },
+    {
+      "id": "check-001",
+      "kind": "check",
+      "file": "../示例/加法.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-002",
+      "kind": "check",
+      "file": "../示例/奇偶.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-003",
+      "kind": "check",
+      "file": "../示例/累加.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-004",
+      "kind": "check",
+      "file": "../示例/找最大.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-005",
+      "kind": "check",
+      "file": "../示例/斐波那契.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-006",
+      "kind": "check",
+      "file": "../示例/学生成绩.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-007",
+      "kind": "check",
+      "file": "../示例/栈.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-008",
+      "kind": "check",
+      "file": "../示例/并发计数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-009",
+      "kind": "check",
+      "file": "../示例/文本处理.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "check-010",
+      "kind": "check",
+      "file": "正例/全词.serica",
+      "expect": "ok",
+      "layer": "词法",
+      "note": "词表覆盖夹具：容器段未收束（规则/循环无段结束），只作词法层正例"
+    },
+    {
+      "id": "err-001",
+      "kind": "error",
+      "file": "反例/01_比较词封闭.serica",
+      "expect": "error",
+      "error_contains": "词表外",
+      "layer": "语法",
+      "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
+      "error_code": "E2023"
+    },
+    {
+      "id": "err-002",
+      "kind": "error",
+      "file": "反例/02_文言单字.serica",
+      "expect": "error",
+      "error_contains": "词表外",
+      "layer": "语法",
+      "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
+      "error_code": "E2023"
+    },
+    {
+      "id": "err-003",
+      "kind": "error",
+      "file": "反例/03_表外词.serica",
+      "expect": "error",
+      "error_contains": "词表外",
+      "layer": "语法",
+      "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
+      "error_code": "E2023"
+    },
+    {
+      "id": "err-004",
+      "kind": "error",
+      "file": "反例/04_文本长度.serica",
+      "expect": "error",
+      "error_contains": "字段不存在",
+      "layer": "名字",
+      "note": "词法层只切出 标识符+数字，词表外判定须在语法层（§1.4.1 分层）",
+      "error_code": "E3009"
+    },
+    {
+      "id": "err-005",
+      "kind": "error",
+      "file": "反例/05_表达式括号.serica",
+      "expect": "error",
+      "error_contains": "括号",
+      "layer": "语法",
+      "error_code": "E2022"
+    },
+    {
+      "id": "err-006",
+      "kind": "error",
+      "file": "反例/06_逻辑混用.serica",
+      "expect": "error",
+      "error_contains": "并且",
+      "layer": "语法",
+      "error_code": "E2012"
+    },
+    {
+      "id": "err-007",
+      "kind": "error",
+      "file": "反例/07_条件缺否则.serica",
+      "expect": "error",
+      "error_contains": "否则",
+      "layer": "语法",
+      "error_code": "E2005"
+    },
+    {
+      "id": "err-008",
+      "kind": "error",
+      "file": "反例/08_半角等号.serica",
+      "expect": "error",
+      "error_contains": "半角",
+      "layer": "语法",
+      "error_code": "E1002"
+    },
+    {
+      "id": "err-009",
+      "kind": "error",
+      "file": "反例/09_出现空格.serica",
+      "expect": "error",
+      "error_contains": "空格",
+      "layer": "语法",
+      "error_code": "E1002"
+    },
+    {
+      "id": "err-010",
+      "kind": "error",
+      "file": "反例/10_索引零.serica",
+      "expect": "error",
+      "error_contains": "从 1",
+      "layer": "语义",
+      "error_code": "E5001"
+    },
+    {
+      "id": "err-011",
+      "kind": "error",
+      "file": "反例/11_常量除零.serica",
+      "expect": "error",
+      "error_contains": "除零",
+      "layer": "语义",
+      "error_code": "E5002"
+    },
+    {
+      "id": "err-012",
+      "kind": "error",
+      "file": "反例/12_跳出句位置错.serica",
+      "expect": "error",
+      "error_contains": "停止循环",
+      "layer": "语法",
+      "error_code": "E2029"
+    },
+    {
+      "id": "err-013",
+      "kind": "error",
+      "file": "反例/13_匹配缺其他.serica",
+      "expect": "error",
+      "error_contains": "其他",
+      "layer": "类型",
+      "error_code": "E2036"
+    },
+    {
+      "id": "err-014",
+      "kind": "error",
+      "file": "反例/14_文章层取地址.serica",
+      "expect": "error",
+      "error_contains": "文章层",
+      "layer": "语义",
+      "error_code": "E5003"
+    },
+    {
+      "id": "err-015",
+      "kind": "error",
+      "file": "反例/15_文章层指针.serica",
+      "expect": "error",
+      "error_contains": "文章层",
+      "layer": "语义",
+      "error_code": "E5003"
+    },
+    {
+      "id": "err-016",
+      "kind": "error",
+      "file": "反例/16_共享量未加锁.serica",
+      "expect": "error",
+      "error_contains": "加锁",
+      "layer": "语义",
+      "error_code": "E5004"
+    },
+    {
+      "id": "err-017",
+      "kind": "error",
+      "file": "反例/17_尝试缺捕获.serica",
+      "expect": "error",
+      "error_contains": "出错",
+      "layer": "语法",
+      "error_code": "E2009"
+    },
+    {
+      "id": "err-018",
+      "kind": "error",
+      "file": "反例/18_隐式窄化.serica",
+      "expect": "error",
+      "error_contains": "隐式窄化",
+      "layer": "类型",
+      "error_code": "E4002",
+      "note": "窄化是类型不符的更具体情形，只报 E4002（ERRORS R-SER-154）"
+    },
+    {
+      "id": "err-019",
+      "kind": "error",
+      "file": "反例/19_函数写篇级名.serica",
+      "expect": "error",
+      "error_contains": "不得写",
+      "layer": "语义",
+      "error_code": "E5005"
+    },
+    {
+      "id": "err-020",
+      "kind": "error",
+      "file": "反例/20_文章层汇编.serica",
+      "expect": "error",
+      "error_contains": "系统",
+      "layer": "语法",
+      "error_code": "E2019"
+    },
+    {
+      "id": "err-021",
+      "kind": "error",
+      "file": "反例/21_跨篇缺前缀.serica",
+      "expect": "error",
+      "error_contains": "前缀",
+      "layer": "名字",
+      "error_code": "E3008"
+    },
+    {
+      "id": "err-022",
+      "kind": "error",
+      "file": "反例/22_构造缺字段名.serica",
+      "expect": "error",
+      "error_contains": "字段",
+      "layer": "语法",
+      "error_code": "E2017"
+    },
+    {
+      "id": "err-023",
+      "kind": "error",
+      "file": "反例/23_枚举重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "layer": "名字",
+      "error_code": "E3010"
+    },
+    {
+      "id": "err-024",
+      "kind": "error",
+      "file": "反例/24_类型别名无目标.serica",
+      "expect": "error",
+      "error_contains": "类型",
+      "layer": "语法",
+      "error_code": "E2015"
+    },
+    {
+      "id": "err-025",
+      "kind": "error",
+      "file": "反例/25_容器段未收束.serica",
+      "expect": "error",
+      "error_contains": "段结束",
+      "layer": "语法",
+      "error_code": "E2015"
+    },
+    {
+      "id": "err-026",
+      "kind": "error",
+      "file": "反例/26_未加锁改共享量.serica",
+      "expect": "error",
+      "error_contains": "加锁",
+      "layer": "语义",
+      "error_code": "E5004"
+    },
+    {
+      "id": "err-027",
+      "kind": "error",
+      "file": "反例/27_文章层易变.serica",
+      "expect": "error",
+      "error_contains": "文章层",
+      "layer": "语义",
+      "error_code": "E5003"
+    },
+    {
+      "id": "err-028",
+      "kind": "error",
+      "file": "反例/28_输出顿号缺项.serica",
+      "expect": "error",
+      "error_contains": "输出",
+      "layer": "语法",
+      "error_code": "E2015"
+    },
+    {
+      "id": "err-029",
+      "kind": "error",
+      "file": "反例/29_注释无句号.serica",
+      "expect": "error",
+      "error_contains": "注释",
+      "layer": "语法",
+      "跳过": "规格冲突：§1.4.5 未要求注释以句号收，而 §1.20 #29 要求；正例 正例/全词.serica:41,44 的注释无句号且必须通过 → 交人决（TODO）",
+      "error_code": "E1006"
+    },
+    {
+      "id": "err-030",
+      "kind": "error",
+      "file": "反例/30_两行篇名.serica",
+      "expect": "error",
+      "error_contains": "篇名",
+      "layer": "语法",
+      "error_code": "E2004"
+    },
+    {
+      "id": "err-031",
+      "kind": "error",
+      "file": "反例/31_段序错.serica",
+      "expect": "error",
+      "error_contains": "段序",
+      "layer": "语法",
+      "error_code": "E2001"
+    },
+    {
+      "id": "err-032",
+      "kind": "error",
+      "file": "反例/32_遮蔽.serica",
+      "expect": "error",
+      "error_contains": "同名",
+      "layer": "名字",
+      "error_code": "E3003"
+    },
+    {
+      "id": "err-033",
+      "kind": "error",
+      "file": "反例/33_表达式括号.serica",
+      "expect": "error",
+      "error_contains": "括号",
+      "layer": "语法",
+      "error_code": "E2022"
+    },
+    {
+      "id": "err-034",
+      "kind": "error",
+      "file": "反例/34_标识符含字母.serica",
+      "expect": "error",
+      "error_contains": "字母",
+      "layer": "语法",
+      "error_code": "E1009"
+    },
+    {
+      "id": "err-035",
+      "kind": "error",
+      "file": "反例/35_标识符含词表词.serica",
+      "expect": "error",
+      "error_contains": "词表",
+      "layer": "语法",
+      "error_code": "E1012"
+    },
+    {
+      "id": "err-036",
+      "kind": "error",
+      "file": "反例/36_分支内嵌条件.serica",
+      "expect": "error",
+      "error_contains": "条件",
+      "layer": "语法",
+      "error_code": "E2007"
+    },
+    {
+      "id": "err-037",
+      "kind": "error",
+      "file": "反例/37_嵌套超限.serica",
+      "expect": "error",
+      "error_contains": "超过",
+      "layer": "语法",
+      "error_code": "E2003"
+    },
+    {
+      "id": "err-038",
+      "kind": "error",
+      "file": "反例/38_匹配内写循环.serica",
+      "expect": "error",
+      "error_contains": "循环",
+      "layer": "语法",
+      "error_code": "E2008"
+    },
+    {
+      "id": "err-039",
+      "kind": "error",
+      "file": "反例/39_收尾内返回.serica",
+      "expect": "error",
+      "error_contains": "返回",
+      "layer": "语法",
+      "error_code": "E2010"
+    },
+    {
+      "id": "err-040",
+      "kind": "error",
+      "file": "反例/40_情形段体空.serica",
+      "expect": "error",
+      "error_contains": "至少",
+      "layer": "语法",
+      "error_code": "E2021"
+    },
+    {
+      "id": "err-041",
+      "kind": "error",
+      "file": "反例/41_接收误用.serica",
+      "expect": "error",
+      "error_contains": "接收",
+      "layer": "语法",
+      "error_code": "E2030"
+    },
+    {
+      "id": "err-042",
+      "kind": "error",
+      "file": "反例/42_缩进.serica",
+      "expect": "error",
+      "error_contains": "缩进",
+      "layer": "语法",
+      "error_code": "E1001"
+    },
+    {
+      "id": "err-043",
+      "kind": "error",
+      "file": "反例/43_缺右操作数.serica",
+      "expect": "error",
+      "error_contains": "操作",
+      "layer": "语法",
+      "error_code": "E2013"
+    },
+    {
+      "id": "err-044",
+      "kind": "error",
+      "file": "反例/44_参数缺标注.serica",
+      "expect": "error",
+      "error_contains": "标注",
+      "layer": "语法",
+      "error_code": "E2028"
+    },
+    {
+      "id": "err-045",
+      "kind": "error",
+      "file": "反例/45_约束不足.serica",
+      "expect": "error",
+      "error_contains": "约束",
+      "layer": "类型",
+      "error_code": "E4005"
+    },
+    {
+      "id": "err-046",
+      "kind": "error",
+      "file": "反例/46_空列表无标注.serica",
+      "expect": "error",
+      "error_contains": "空列表",
+      "layer": "类型",
+      "error_code": "E4003"
+    },
+    {
+      "id": "err-047",
+      "kind": "error",
+      "file": "反例/47_情形重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "layer": "语法",
+      "error_code": "E2020"
+    },
+    {
+      "id": "err-048",
+      "kind": "error",
+      "file": "反例/48_汇编结束重复.serica",
+      "expect": "error",
+      "error_contains": "标识符",
+      "layer": "语法",
+      "note": "§1.4.6：`汇编结束。` 后的内容按普通 Serica 解析（提前终止），`mov` 不是合法标识符",
+      "error_code": "E1009"
+    },
+    {
+      "id": "err-104",
+      "kind": "error",
+      "file": "反例/101_汇编段多余结束.serica",
+      "expect": "error",
+      "error_contains": "词表外",
+      "layer": "语法",
+      "note": "§1.4.6：汇编段内不得再出现 `汇编结束。`（第一个就终止，多出来的落到语句层）",
+      "error_code": "E2023"
+    },
+    {
+      "id": "err-049",
+      "kind": "error",
+      "file": "反例/49_输出段重复.serica",
+      "expect": "error",
+      "error_contains": "输出",
+      "layer": "语法",
+      "error_code": "E2015"
+    },
+    {
+      "id": "err-050",
+      "kind": "error",
+      "file": "反例/50_例名不符.serica",
+      "expect": "error",
+      "error_contains": "例",
+      "layer": "语法",
+      "error_code": "E2016"
+    },
+    {
+      "id": "err-051",
+      "kind": "error",
+      "file": "反例/51_文本未闭合.serica",
+      "expect": "error",
+      "error_contains": "引号",
+      "layer": "语法",
+      "error_code": "E1005"
+    },
+    {
+      "id": "err-052",
+      "kind": "error",
+      "file": "反例/52_注释未闭合.serica",
+      "expect": "error",
+      "error_contains": "括号",
+      "layer": "语法",
+      "error_code": "E1006"
+    },
+    {
+      "id": "err-053",
+      "kind": "error",
+      "file": "反例/53_数字格式错误.serica",
+      "expect": "error",
+      "error_contains": "数字",
+      "layer": "语法",
+      "error_code": "E1007"
+    },
+    {
+      "id": "err-054",
+      "kind": "error",
+      "file": "反例/54_汇编未收束.serica",
+      "expect": "error",
+      "error_contains": "汇编",
+      "layer": "语法",
+      "error_code": "E1010"
+    },
+    {
+      "id": "err-055",
+      "kind": "error",
+      "file": "反例/55_标识符数字开头.serica",
+      "expect": "error",
+      "error_contains": "标识",
+      "layer": "语法",
+      "error_code": "E1008"
+    },
+    {
+      "id": "err-056",
+      "kind": "error",
+      "file": "反例/56_泛型递归.serica",
+      "expect": "error",
+      "error_contains": "递归",
+      "layer": "类型",
+      "error_code": "E4004"
+    },
+    {
+      "id": "err-057",
+      "kind": "error",
+      "file": "反例/57_定长数组无长度.serica",
+      "expect": "error",
+      "error_contains": "长度",
+      "layer": "语法",
+      "error_code": "E2032"
+    },
+    {
+      "id": "err-058",
+      "kind": "error",
+      "file": "反例/58_带标签类型多成员.serica",
+      "expect": "error",
+      "error_contains": "恰好",
+      "layer": "类型",
+      "error_code": "E4013"
+    },
+    {
+      "id": "err-060",
+      "kind": "error",
+      "file": "反例/60_并行段非赋值.serica",
+      "expect": "error",
+      "error_contains": "赋值",
+      "layer": "语义",
+      "error_code": "E2037"
+    },
+    {
+      "id": "sent-01",
+      "kind": "parse",
+      "file": "正例/句式/01_赋值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-02",
+      "kind": "parse",
+      "file": "正例/句式/02_带类型赋值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-03",
+      "kind": "parse",
+      "file": "正例/句式/03_如果否则.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-04",
+      "kind": "parse",
+      "file": "正例/句式/04_多句分支.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-05",
+      "kind": "parse",
+      "file": "正例/句式/05_跳出.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-06",
+      "kind": "parse",
+      "file": "正例/句式/06_返回.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-07",
+      "kind": "parse",
+      "file": "正例/句式/07_抛出.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-08",
+      "kind": "parse",
+      "file": "正例/句式/08_函数段.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-09",
+      "kind": "parse",
+      "file": "正例/句式/09_通用.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-10",
+      "kind": "parse",
+      "file": "正例/句式/10_列表.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-11",
+      "kind": "parse",
+      "file": "正例/句式/11_数组项.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-12",
+      "kind": "parse",
+      "file": "正例/句式/12_匹配.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-13",
+      "kind": "parse",
+      "file": "正例/句式/13_记录构造.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-14",
+      "kind": "parse",
+      "file": "正例/句式/14_调用.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-15",
+      "kind": "parse",
+      "file": "正例/句式/15_注释.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "sent-16",
+      "kind": "parse",
+      "file": "正例/句式/16_汇编结束.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "err-061",
+      "kind": "error",
+      "file": "反例/61_参数重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-062",
+      "kind": "error",
+      "file": "反例/62_篇级重名.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-063",
+      "kind": "error",
+      "file": "反例/64_未定义名.serica",
+      "expect": "error",
+      "error_contains": "未定义",
+      "error_code": "E3007",
+      "layer": "名字"
+    },
+    {
+      "id": "err-064",
+      "kind": "error",
+      "file": "反例/65_记录字段重复.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-065",
+      "kind": "error",
+      "file": "反例/67_先用后定义.serica",
+      "expect": "error",
+      "error_contains": "未定义",
+      "error_code": "E3007",
+      "layer": "名字"
+    },
+    {
+      "id": "err-066",
+      "kind": "error",
+      "file": "反例/68_联合成员重名.serica",
+      "expect": "error",
+      "error_contains": "重复",
+      "error_code": "E3002",
+      "layer": "名字"
+    },
+    {
+      "id": "err-067",
+      "kind": "error",
+      "file": "反例/69_条件非真假.serica",
+      "expect": "error",
+      "error_contains": "条件必须",
+      "error_code": "E4006",
+      "layer": "类型"
+    },
+    {
+      "id": "err-068",
+      "kind": "error",
+      "file": "反例/70_类型不符.serica",
+      "expect": "error",
+      "error_contains": "类型不符",
+      "error_code": "E4001",
+      "layer": "类型"
+    },
+    {
+      "id": "err-069",
+      "kind": "error",
+      "file": "反例/71_成员名不属于.serica",
+      "expect": "error",
+      "error_contains": "成员名不属于",
+      "error_code": "E4012",
+      "layer": "类型"
+    },
+    {
+      "id": "err-070",
+      "kind": "error",
+      "file": "反例/72_构造重复字段.serica",
+      "expect": "error",
+      "error_contains": "重复字段",
+      "error_code": "E4016",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-01",
+      "kind": "parse",
+      "file": "正例/特性/26_联合匹配.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-02",
+      "kind": "parse",
+      "file": "正例/特性/42_可选类型.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-03",
+      "kind": "parse",
+      "file": "正例/特性/43_成败类型.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-04",
+      "kind": "parse",
+      "file": "正例/特性/38_类型别名.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-05",
+      "kind": "parse",
+      "file": "正例/特性/15_定长数组定量.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "type-ok-06",
+      "kind": "parse",
+      "file": "正例/特性/30_泛型可比较.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "err-071",
+      "kind": "error",
+      "file": "反例/73_数组下标越界.serica",
+      "expect": "error",
+      "error_contains": "越界",
+      "layer": "类型",
+      "error_code": "E5009"
+    },
+    {
+      "id": "pos-001",
+      "kind": "positive",
+      "file": "正例/特性/01_整数与小数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-002",
+      "kind": "positive",
+      "file": "正例/特性/02_取余.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-003",
+      "kind": "positive",
+      "file": "正例/特性/03_按位与或异或.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-004",
+      "kind": "positive",
+      "file": "正例/特性/04_位移.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-005",
+      "kind": "positive",
+      "file": "正例/特性/05_取反与负.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-006",
+      "kind": "positive",
+      "file": "正例/特性/06_优先级.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-007",
+      "kind": "positive",
+      "file": "正例/特性/07_六个比较词.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-008",
+      "kind": "positive",
+      "file": "正例/特性/08_逻辑并且.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-009",
+      "kind": "positive",
+      "file": "正例/特性/09_逻辑或者.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-010",
+      "kind": "positive",
+      "file": "正例/特性/10_不是.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-011",
+      "kind": "positive",
+      "file": "正例/特性/11_只要循环.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-012",
+      "kind": "positive",
+      "file": "正例/特性/12_列表项数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-013",
+      "kind": "positive",
+      "file": "正例/特性/13_列表增删插.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-014",
+      "kind": "positive",
+      "file": "正例/特性/14_定长数组字面量.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-015",
+      "kind": "positive",
+      "file": "正例/特性/16_数组第项赋值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-016",
+      "kind": "positive",
+      "file": "正例/特性/17_字符单字符.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-017",
+      "kind": "positive",
+      "file": "正例/特性/18_字符码点.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-018",
+      "kind": "positive",
+      "file": "正例/特性/19_布尔与零值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-019",
+      "kind": "positive",
+      "file": "正例/特性/20_文本连接.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-020",
+      "kind": "positive",
+      "file": "正例/特性/21_截取.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-021",
+      "kind": "positive",
+      "file": "正例/特性/22_文本字数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-022",
+      "kind": "positive",
+      "file": "正例/特性/23_类型转换.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-023",
+      "kind": "positive",
+      "file": "正例/特性/24_记录构造.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-024",
+      "kind": "positive",
+      "file": "正例/特性/25_枚举匹配.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-025",
+      "kind": "positive",
+      "file": "正例/特性/27_尝试出错收尾.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-026",
+      "kind": "positive",
+      "file": "正例/特性/28_抛出文本.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-027",
+      "kind": "positive",
+      "file": "正例/特性/29_函数多参数.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-028",
+      "kind": "positive",
+      "file": "正例/特性/31_锁与加解锁.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-029",
+      "kind": "positive",
+      "file": "正例/特性/32_线程创建等待.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-030",
+      "kind": "positive",
+      "file": "正例/特性/33_通道收发.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-031",
+      "kind": "positive",
+      "file": "正例/特性/34_并行两路.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-032",
+      "kind": "positive",
+      "file": "正例/特性/35_系统内存.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-033",
+      "kind": "positive",
+      "file": "正例/特性/36_汇编无操作.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-034",
+      "kind": "positive",
+      "file": "正例/特性/37_常数段.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-035",
+      "kind": "positive",
+      "file": "正例/特性/39_设定与导出.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-036",
+      "kind": "positive",
+      "file": "正例/特性/40_注释.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-037",
+      "kind": "positive",
+      "file": "正例/特性/41_零值.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-038",
+      "kind": "positive",
+      "file": "正例/特性/44_导入段.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "pos-039",
+      "kind": "positive",
+      "file": "正例/特性/45_多段组合.serica",
+      "expect": "ok",
+      "layer": "语法"
+    },
+    {
+      "id": "gen-ok-01",
+      "kind": "parse",
+      "file": "正例/特性/46_泛型文本实例.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "gen-ok-02",
+      "kind": "parse",
+      "file": "正例/特性/47_泛型小数实例.serica",
+      "expect": "ok",
+      "layer": "类型"
+    },
+    {
+      "id": "err-072",
+      "kind": "error",
+      "file": "反例/93_记录条目非标识符.serica",
+      "expect": "error",
+      "error_contains": "记录段条目须以标识符开头",
+      "layer": "语法",
+      "note": "§5.1 一规则一文件（S-080）；由 spec/semantics 登记",
+      "error_code": "E2033"
+    },
+    {
+      "id": "err-073",
+      "kind": "error",
+      "file": "反例/100_缺少句号.serica",
+      "expect": "error",
+      "error_contains": "缺少句号",
+      "layer": "语法",
+      "note": "§1.4.5 每条语句以句号收",
+      "error_code": "E2024"
+    },
+    {
+      "id": "err-074",
+      "kind": "error",
+      "file": "反例/101_篇名缺失.serica",
+      "expect": "error",
+      "error_contains": "篇名缺失",
+      "layer": "语法",
+      "note": "§1.3 文件必须以《篇名》开头",
+      "error_code": "E2004"
+    },
+    {
+      "id": "err-075",
+      "kind": "error",
+      "file": "反例/102_类型标注缺失.serica",
+      "expect": "error",
+      "error_contains": "缺少类型标注",
+      "layer": "语法",
+      "note": "§1.5.6 名〈类型〉",
+      "error_code": "E2028"
+    },
+    {
+      "id": "err-076",
+      "kind": "error",
+      "file": "反例/103_表达式无法解析.serica",
+      "expect": "error",
+      "error_contains": "无法解析表达式",
+      "layer": "语法",
+      "note": "§1.7 表达式",
+      "error_code": "E2022"
+    },
+    {
+      "id": "err-077",
+      "kind": "error",
+      "file": "反例/104_无法识别的段.serica",
+      "expect": "error",
+      "error_contains": "无法识别的段",
+      "layer": "语法",
+      "note": "§1.5 段标签封闭",
+      "error_code": "E2002"
+    },
+    {
+      "id": "err-078",
+      "kind": "error",
+      "file": "反例/105_类型引用缺失.serica",
+      "expect": "error",
+      "error_contains": "类型引用缺失",
+      "layer": "语法",
+      "note": "§1.8.4 类型标注",
+      "error_code": "E2018"
+    },
+    {
+      "id": "err-079",
+      "kind": "error",
+      "file": "反例/106_半角逗号.serica",
+      "expect": "error",
+      "error_contains": "半角字符",
+      "layer": "语法",
+      "note": "§1.4.2 全角符号",
+      "error_code": "E1003"
+    },
+    {
+      "id": "err-080",
+      "kind": "error",
+      "file": "反例/107_段序错误.serica",
+      "expect": "error",
+      "error_contains": "段序错误",
+      "layer": "语法",
+      "note": "§1.5.3 段序",
+      "error_code": "E2001"
+    },
+    {
+      "id": "err-081",
+      "kind": "error",
+      "file": "反例/108_符号表外符号.serica",
+      "expect": "error",
+      "error_contains": "不在符号表",
+      "layer": "语法",
+      "note": "§1.2 13 类符号",
+      "error_code": "E1004"
+    },
+    {
+      "id": "err-082",
+      "kind": "error",
+      "file": "反例/109_输出段非最后.serica",
+      "expect": "error",
+      "error_contains": "输出段必须是最后一段",
+      "layer": "语法",
+      "note": "§1.5.3 段序",
+      "error_code": "E2027"
+    },
+    {
+      "id": "err-083",
+      "kind": "error",
+      "file": "反例/111_例段不符.serica",
+      "expect": "error",
+      "error_contains": "例段不符",
+      "layer": "语法",
+      "note": "§1.5.8 例段",
+      "error_code": "E2016"
+    },
+    {
+      "id": "err-084",
+      "kind": "error",
+      "file": "反例/112_参数非标识符.serica",
+      "expect": "error",
+      "error_contains": "参数须以标识符开头",
+      "layer": "语法",
+      "note": "R-SER-169 兜底码修法",
+      "error_code": "E2038"
+    },
+    {
+      "id": "err-085",
+      "kind": "error",
+      "file": "反例/113_并行段超上限.serica",
+      "expect": "error",
+      "error_contains": "并行段条目超过",
+      "layer": "语义",
+      "note": "§1.6.5 段数上限 16（E2006 从预留变实现）",
+      "error_code": "E2006"
+    },
+    {
+      "id": "err-086",
+      "kind": "error",
+      "file": "反例/114_加锁后未解锁.serica",
+      "expect": "error",
+      "error_contains": "加锁后未解锁",
+      "layer": "语义",
+      "note": "§1.11.4 所有路径必须解锁",
+      "error_code": "E2039"
+    },
+    {
+      "id": "err-087",
+      "kind": "error",
+      "file": "反例/115_加锁后提前返回.serica",
+      "expect": "error",
+      "error_contains": "加锁后提前返回未解锁",
+      "layer": "语义",
+      "note": "§1.11.4 提前退出前须解锁",
+      "error_code": "E2039"
+    },
+    {
+      "id": "err-088",
+      "kind": "error",
+      "file": "反例/116_解锁未加锁.serica",
+      "expect": "error",
+      "error_contains": "解锁了没有加锁",
+      "layer": "语义",
+      "note": "§1.11.4 加解锁必须配对",
+      "error_code": "E2039"
+    },
+    {
+      "id": "err-089",
+      "kind": "error",
+      "file": "反例/117_文本取下标.serica",
+      "expect": "error",
+      "error_contains": "文本不能取下标",
+      "layer": "类型",
+      "note": "§1.3.8 第…项 只用于列表/数组",
+      "error_code": "E2040"
+    },
+    {
+      "id": "err-090",
+      "kind": "error",
+      "file": "反例/95_参数无名.serica",
+      "expect": "error",
+      "error_contains": "参数须以标识符开头",
+      "layer": "语法",
+      "note": "§1.5 参数表每项是「名〈类型〉」",
+      "error_code": "E2038"
+    },
+    {
+      "id": "err-091",
+      "kind": "error",
+      "file": "反例/96_锁未解.serica",
+      "expect": "error",
+      "error_contains": "加锁后未解锁",
+      "layer": "语义",
+      "note": "§1.11.4 所有路径必须解锁",
+      "error_code": "E2039"
+    },
+    {
+      "id": "err-092",
+      "kind": "error",
+      "file": "反例/98_内置成员名.serica",
+      "expect": "error",
+      "error_contains": "内置名",
+      "layer": "名字",
+      "note": "§1.9.6 第 2 条：有值/无值/成功/失败 不得当标识符",
+      "error_code": "E3006"
+    },
+    {
+      "id": "ok-093",
+      "kind": "ok",
+      "file": "正例/文本情形.serica",
+      "expect": "ok",
+      "note": "§1.6.3 文本字面量作情形值（`情形「甲」`）；修复前被当成员名（R-SER-200）"
+    },
+    {
+      "id": "ok-094",
+      "kind": "ok",
+      "file": "正例/真假情形.serica",
+      "expect": "ok",
+      "note": "§1.6.3 布尔作情形值（`情形真`）；修复前 go/rust 编译失败（R-SER-201）"
+    },
+    {
+      "id": "err-094",
+      "kind": "error",
+      "file": "反例/114_纯函数读篇级名.serica",
+      "expect": "error",
+      "error_contains": "不得读篇级可变名",
+      "layer": "语义",
+      "note": "§1.16 规则 6：函数体不读篇级可变名；写的那半早有 E5005",
+      "error_code": "E5006"
+    },
+    {
+      "id": "err-095",
+      "kind": "error",
+      "file": "反例/115_字符多字.serica",
+      "expect": "error",
+      "error_contains": "字符字面量必须恰一个标量值",
+      "layer": "语义",
+      "note": "§1.20 反例 60 / §1.16 规则 28；修复前静默退化成函数调用",
+      "error_code": "E4008"
+    },
+    {
+      "id": "err-096",
+      "kind": "error",
+      "file": "反例/116_带标签反例54.serica",
+      "expect": "error",
+      "error_contains": "构造带标签类型必须写成员名",
+      "layer": "类型",
+      "note": "带标签类型 §1.20",
+      "error_code": "E4013"
+    },
+    {
+      "id": "err-097",
+      "kind": "error",
+      "file": "反例/116_带标签反例55.serica",
+      "expect": "error",
+      "error_contains": "带标签类型必须恰好一个成员",
+      "layer": "类型",
+      "note": "带标签类型 §1.20",
+      "error_code": "E4013"
+    },
+    {
+      "id": "err-098",
+      "kind": "error",
+      "file": "反例/116_带标签反例56.serica",
+      "expect": "error",
+      "error_contains": "带标签类型必须恰好一个成员",
+      "layer": "类型",
+      "note": "带标签类型 §1.20",
+      "error_code": "E4013"
+    },
+    {
+      "id": "err-099",
+      "kind": "error",
+      "file": "反例/116_带标签反例57.serica",
+      "expect": "error",
+      "error_contains": "成员名不属于该类型",
+      "layer": "类型",
+      "note": "带标签类型 §1.20",
+      "error_code": "E4012"
+    },
+    {
+      "id": "err-100",
+      "kind": "error",
+      "file": "反例/116_带标签反例58.serica",
+      "expect": "error",
+      "error_contains": "联合段条目须以标识符开头",
+      "layer": "语义",
+      "note": "带标签类型 §1.20",
+      "error_code": "E2033"
+    },
+    {
+      "id": "err-101",
+      "kind": "error",
+      "file": "反例/116_带标签反例59.serica",
+      "expect": "error",
+      "error_contains": "匹配段缺少",
+      "layer": "类型",
+      "note": "带标签类型 §1.20",
+      "error_code": "E2036"
+    },
+    {
+      "id": "ok-r9",
+      "kind": "type",
+      "file": "正例/特性/44_规则9可省其他.serica",
+      "expect": "ok",
+      "layer": "类型",
+      "note": "规则 9：可选列全成员可省其他"
+    },
+    {
+      "id": "err-102",
+      "kind": "error",
+      "file": "反例/99_原子目标类型.serica",
+      "expect": "error",
+      "error_contains": "原子操作只用于",
+      "layer": "类型",
+      "note": "原子操作 §1.11.6",
+      "error_code": "E4019"
+    },
+    {
+      "id": "err-103",
+      "kind": "error",
+      "file": "反例/100_类型别名无目标.serica",
+      "expect": "error",
+      "error_contains": "类型别名",
+      "layer": "语法",
+      "note": "§1.19 反例 24：别名必须写目标类型",
+      "error_code": "E2035"
+    },
+    {
+      "id": "ok-r11",
+      "kind": "type",
+      "file": "正例/特性/46_系统段与汇编.serica",
+      "expect": "ok",
+      "layer": "类型",
+      "note": "§1.4.6/§1.15：系统段段体是篇级前置语句，汇编段原样嵌入产物"
+    },
+    {
+      "id": "ok-r10",
+      "kind": "type",
+      "file": "正例/特性/45_类型别名.serica",
+      "expect": "ok",
+      "layer": "类型",
+      "note": "§1.3.1 `类型：` 段：`类型：标识〈目标〉。`"
+    },
+    {
+      "id": "lex-201",
+      "kind": "lex",
+      "file": "正例/特性/41_合法标识符.serica",
+      "expect": "ok",
+      "layer": "词法"
+    },
+    {
+      "id": "err-105",
+      "kind": "error",
+      "file": "反例/115_符号表外.serica",
+      "expect": "error",
+      "error_contains": "不在符号表",
+      "layer": "词法",
+      "note": "`〓` 不在 13 类符号内",
+      "error_code": "E1004"
+    },
+    {
+      "id": "err-106",
+      "kind": "error",
+      "file": "反例/116_缺类型标注.serica",
+      "expect": "error",
+      "error_contains": "缺少类型标注",
+      "layer": "语法",
+      "note": "`设定：甲。` 缺 `〈类型〉`（§1.5.6）",
+      "error_code": "E2028"
+    },
+    {
+      "id": "err-107",
+      "kind": "error",
+      "file": "反例/117_无法识别的段.serica",
+      "expect": "error",
+      "error_contains": "无法识别的段",
+      "layer": "语法",
+      "note": "`神秘：` 不是段标签（段标签 28 个封版，§1.5）",
+      "error_code": "E2002"
+    },
+    {
+      "id": "err-108",
+      "kind": "error",
+      "file": "反例/118_篇名缺失.serica",
+      "expect": "error",
+      "error_contains": "篇名缺失",
+      "layer": "语法",
+      "note": "文件必须以《篇名》开头（§1.3）",
+      "error_code": "E2004"
+    },
+    {
+      "id": "err-109",
+      "kind": "error",
+      "file": "反例/119_并行段超上限.serica",
+      "expect": "error",
+      "error_contains": "并行段条目超过",
+      "layer": "语义",
+      "note": "并行段上限 16 条，防误写建上千线程（§1.6.5）",
+      "error_code": "E2006"
+    },
+    {
+      "id": "err-110",
+      "kind": "error",
+      "file": "反例/120_匹配段内容非法.serica",
+      "expect": "error",
+      "error_contains": "匹配段内只允许",
+      "layer": "语法",
+      "note": "匹配段只收「情形」「其他」子段（§1.6.4）",
+      "error_code": "E2008"
+    },
+    {
+      "id": "err-111",
+      "kind": "error",
+      "file": "反例/121_无法解析表达式.serica",
+      "expect": "error",
+      "error_contains": "无法解析表达式",
+      "layer": "语法",
+      "note": "`甲记为乘以。`：`乘以` 是二元词，不能当项（§1.7）",
+      "error_code": "E2022"
+    },
+    {
+      "id": "err-112",
+      "kind": "error",
+      "file": "反例/122_类型引用缺失.serica",
+      "expect": "error",
+      "error_contains": "类型引用缺失",
+      "layer": "语法",
+      "note": "`数组` 必须带元素类型，裸 `数组` 无法确定布局（§1.8）",
+      "error_code": "E2018"
+    },
+    {
+      "id": "err-113",
+      "kind": "error",
+      "file": "反例/123_整数小数混算.serica",
+      "expect": "error",
+      "error_contains": "整数与小数不得隐式混算",
+      "layer": "类型",
+      "note": "§1.8.6/§1.8.7 第 3 条：混合运算报错，须显式转换（R-SER-226）",
+      "error_code": "E4021"
+    },
+    {
+      "id": "err-114",
+      "kind": "error",
+      "file": "反例/124_字符标量值越界.serica",
+      "expect": "error",
+      "error_contains": "字符标量值越界",
+      "layer": "语法",
+      "note": "字符是 u32 的 Unicode 标量值，上限 U+10FFFF，代理区 0xD800–0xDFFF 也不合法（§1.8）",
+      "error_code": "E4009"
+    },
+    {
+      "id": "err-115",
+      "kind": "error",
+      "file": "反例/125_载荷类型不符.serica",
+      "expect": "error",
+      "error_contains": "成员载荷类型不符",
+      "layer": "类型",
+      "note": "§1.8.2 编译器检查第 3 条：载荷类型须与成员声明一致（R-SER-229）",
+      "error_code": "E4014"
+    },
+    {
+      "id": "err-202",
+      "kind": "error",
+      "file": "反例/126_标识符含数字.serica",
+      "expect": "error",
+      "error_contains": "E1013",
+      "layer": "名字",
+      "note": "标识符含 ASCII 数字",
+      "error_code": "E1013"
+    },
+    {
+      "id": "err-203",
+      "kind": "error",
+      "file": "反例/127_内置名重定义.serica",
+      "expect": "error",
+      "error_contains": "E3001",
+      "layer": "名字",
+      "note": "内置名不可重定义",
+      "error_code": "E3001"
+    },
+    {
+      "id": "err-204",
+      "kind": "error",
+      "file": "../篇级/128_跨篇未导出.serica",
+      "expect": "error",
+      "error_contains": "E3005",
+      "layer": "链接",
+      "note": "跨篇未导出（篇级诊断）",
+      "error_code": "E3005"
+    },
+    {
+      "id": "err-205",
+      "kind": "error",
+      "file": "../篇级/129_跨篇未导入.serica",
+      "expect": "error",
+      "error_contains": "E3004",
+      "layer": "链接",
+      "note": "跨篇未导入（篇级诊断）",
+      "error_code": "E3004"
+    },
+    {
+      "id": "err-206",
+      "kind": "error",
+      "file": "反例/74_定长数组无长度.serica",
+      "expect": "error",
+      "error_contains": "E4010",
+      "layer": "类型",
+      "note": "定长数组必须有长度",
+      "error_code": "E4010"
+    },
+    {
+      "id": "err-207",
+      "kind": "error",
+      "file": "反例/75_定长数组运行期长度.serica",
+      "expect": "error",
+      "error_contains": "E4011",
+      "layer": "类型",
+      "note": "定长数组长度必须编译期常量",
+      "error_code": "E4011"
+    },
+    {
+      "id": "err-208",
+      "kind": "error",
+      "file": "反例/130_例段非赋值句.serica",
+      "expect": "error",
+      "error_contains": "E2014",
+      "layer": "语法",
+      "note": "例段只允许赋值句",
+      "error_code": "E2014"
+    },
+    {
+      "id": "err-209",
+      "kind": "error",
+      "file": "反例/113_标识符含ASCII数字.serica",
+      "expect": "error",
+      "error_contains": "标识符不得包含 ASCII 字母",
+      "layer": "词法",
+      "note": "§1.4.1 标识符只由汉字与下划线组成；ASCII 字母亦不许（此前只登记了数字那一半）",
+      "error_code": "E1009"
+    },
+    {
+      "id": "err-210",
+      "kind": "error",
+      "file": "反例/114_半角字符.serica",
+      "expect": "error",
+      "error_contains": "半角字符",
+      "layer": "词法",
+      "note": "§1.2.1 全角符号：算式必须写全角 `＋`",
+      "error_code": "E1003"
+    },
+    {
+      "id": "ok-095",
+      "kind": "ok",
+      "file": "正例/注释在句号前.serica",
+      "expect": "ok",
+      "note": "§1.4.5 注释可出现在任何两个 token 之间，含句号前（R-SER-353）"
+    },
+    {
+      "id": "err-146",
+      "kind": "error",
+      "file": "反例/145_孤右括号.serica",
+      "expect": "error",
+      "error_contains": "右括号",
+      "layer": "词法",
+      "note": "孤立 `）`：括号只用于注释，注释内也不写右括号（§1.4.5，R-SER-354）",
+      "error_code": "E2011"
+    },
+    {
+      "id": "131_例段IO",
+      "kind": "check",
+      "file": "反例/131_例段IO.serica",
+      "expect": "error",
+      "error_contains": "例段不许 IO",
+      "layer": "语法",
+      "error_code": "E2041"
+    },
+    {
+      "id": "132_例段未断言",
+      "kind": "check",
+      "file": "反例/132_例段未断言.serica",
+      "expect": "error",
+      "error_contains": "例段无效",
+      "layer": "语法",
+      "error_code": "E2042"
+    },
+    {
+      "id": "133_输出项未赋值",
+      "kind": "check",
+      "file": "反例/133_输出项未赋值.serica",
+      "expect": "error",
+      "error_contains": "例段不符",
+      "layer": "语法",
+      "error_code": "E2016"
+    }
+  ]
 }
