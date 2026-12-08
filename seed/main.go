@@ -323,13 +323,13 @@ func printAST(article *parse.Article, indent int) {
 		case *parse.ExportSection:
 			fmt.Printf("%s  导出段：\n", prefix)
 			for _, name := range s.Names {
-				fmt.Printf("%s    %s", prefix, name)
+				fmt.Printf("%s    %s\n", prefix, name)
 			}
 
 		case *parse.LockSection:
 			fmt.Printf("%s  锁段：\n", prefix)
 			for _, name := range s.Names {
-				fmt.Printf("%s    %s", prefix, name)
+				fmt.Printf("%s    %s\n", prefix, name)
 			}
 
 		case *parse.ThreadSection:
