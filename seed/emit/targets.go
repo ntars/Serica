@@ -804,8 +804,12 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			return 名, nil
 		}
 		元型, 取 := "Int64", "rt_get"
-		if strings.HasPrefix(c.类型(表), "(list Float64)") {
+		表型 := c.类型(表)
+		switch {
+		case strings.HasPrefix(表型, "(list Float64)"), strings.HasPrefix(表型, "(list 小数)"):
 			元型, 取 = "Float64", "rt_fget"
+		case strings.HasPrefix(表型, "(list Text)"), strings.HasPrefix(表型, "(list 文本)"):
+			元型, 取 = "Text", "rt_tget"
 		}
 		c.加(指令{K: "call", A: 名, B: 取, P: []string{表, idx}, T: 元型})
 		c.变量[名] = 元型 // 文本化等调用点靠它区分 float/int（R-SER-428）
@@ -836,14 +840,21 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		名 := c.新名()
 		元型 := "Int64"
 		for _, 元 := range n.List[1:] {
+			if 元.Str {
+				元型 = "Text"
+				break
+			}
 			if strings.Contains(元.Atom, ".") {
 				元型 = "Float64"
 				break
 			}
 		}
 		构造, 推入 := "rt_new_list", "rt_push"
-		if 元型 == "Float64" {
+		switch 元型 {
+		case "Float64":
 			构造, 推入 = "rt_new_flist", "rt_fpush"
+		case "Text":
+			构造, 推入 = "rt_new_tlist", "rt_tpush"
 		}
 		c.加(指令{K: "call", A: 名, B: 构造, T: "(list " + 元型 + ")"})
 		for _, 元 := range n.List[1:] {
@@ -1344,8 +1355,11 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 			}
 			if len(已发) >= 1 {
 				if t := c.类型(已发[0]); t != "Int64" && t != "" {
-					判 = t // 寄存器类型优先：取项结果是 Float64 时不能按原始实参当整数
+					判 = t // 寄存器类型优先：取项结果是 Float64/Text 时不能按原始实参当整数
 				}
+			}
+			if 判 == "Text" || 判 == "文本" {
+				return 已发[0], nil
 			}
 			switch 判 {
 			case "Bool", "真假":

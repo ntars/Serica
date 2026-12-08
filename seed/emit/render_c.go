@@ -22,6 +22,7 @@ const c运行时代码 = `#include <stdio.h>
 typedef struct { char *p; long len; } SText;
 typedef struct { long long *d; long n, cap; } SList;
 typedef struct { double *d; long n, cap; } SFList;
+typedef struct { SText **d; long n, cap; } STList;
 /* tag + 双载荷槽：整数用 val，小数用 f（单槽装 double 会截断，§1.8.2.2） */
 typedef struct { long long tag; long long val; double f; SText *s; } SOpt;
 
@@ -254,6 +255,12 @@ SFList *rt_new_flist(void) {
     return l;
 }
 
+STList *rt_new_tlist(void) {
+    STList *l = (STList *)malloc(sizeof(STList));
+    l->cap = 8; l->n = 0; l->d = (SText **)malloc(sizeof(SText *) * 8);
+    return l;
+}
+
 // 带标签类型（可选/成败）：tag + 载荷（§1.8.2.2）
 SOpt rt_opt_make(long long tag, long long v) { SOpt r; r.tag = tag; r.val = v; return r; }
 long long rt_opt_tag(SOpt o) { return o.tag; }
@@ -373,6 +380,11 @@ void rt_fpush(SFList *l, double v) {
     l->d[l->n++] = v;
 }
 
+void rt_tpush(STList *l, SText *v) {
+    if (l->n == l->cap) { l->cap *= 2; l->d = (SText **)realloc(l->d, sizeof(SText *) * l->cap); }
+    l->d[l->n++] = v;
+}
+
 void rt_remove(SList *l, long long i) {
     long k = (long)i - 1;
     if (k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return; }
@@ -398,6 +410,12 @@ long long rt_get(SList *l, long long i) {
 double rt_fget(SFList *l, long long i) {
     long k = (long)i - 1;
     if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return 0; }
+    return l->d[k];
+}
+
+SText *rt_tget(STList *l, long long i) {
+    long k = (long)i - 1;
+    if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return rt_text_lit(""); }
     return l->d[k];
 }
 
@@ -775,6 +793,9 @@ func (r *渲染) 发主程序C() {
 			初始化 := "rt_new_list"
 			if strings.Contains(g.类型, "Float64") || strings.Contains(g.类型, "小数") {
 				初始化 = "rt_new_flist"
+			}
+			if strings.Contains(g.类型, "Text") || strings.Contains(g.类型, "文本") {
+				初始化 = "rt_new_tlist"
 			}
 			r.行(fmt.Sprintf("%s = %s();", g.名, 初始化))
 		}

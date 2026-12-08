@@ -545,6 +545,9 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i8* @serica_flist_new(i64)\n")
 	m.b.WriteString("declare void @serica_fappend(i8*, double)\n")
 	m.b.WriteString("declare double @serica_fget(i8*, i64)\n")
+	m.b.WriteString("declare i8* @serica_tlist_new(i64)\n")
+	m.b.WriteString("declare void @serica_tappend(i8*, i8*)\n")
+	m.b.WriteString("declare i8* @serica_tget(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_append(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_insert(i8*, i64, i64)\n")
 	m.b.WriteString("declare void @serica_list_remove(i8*, i64)\n")
@@ -1828,16 +1831,23 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 	case "list-literal":
 		表 := c.模.新块() // 只借计数器生成唯一名
 		_ = 表
-		浮 := false
+		槽型 := ""
 		for _, 元 := range n.List[1:] {
+			if 元.Str {
+				槽型 = "Text"
+				break
+			}
 			if strings.Contains(元.Atom, ".") {
-				浮 = true
+				槽型 = "Float64"
 				break
 			}
 		}
-		建, 追 := "serica_list_new", "serica_list_append"
-		if 浮 {
-			建, 追 = "serica_flist_new", "serica_fappend"
+		建, 追, 槽 := "serica_list_new", "serica_list_append", "i64"
+		switch 槽型 {
+		case "Float64":
+			建, 追, 槽 = "serica_flist_new", "serica_fappend", "double"
+		case "Text":
+			建, 追, 槽 = "serica_tlist_new", "serica_tappend", "i8*"
 		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
@@ -1846,10 +1856,6 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 			v, err := c.发表达式(元)
 			if err != nil {
 				return "", err
-			}
-			槽 := "i64"
-			if 浮 {
-				槽 = "double"
 			}
 			c.写(fmt.Sprintf("  call void @%s(i8* %s, %s %s)\n", 追, 值, 槽, c.转(v, 槽)))
 		}
@@ -2823,6 +2829,11 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 	if strings.Contains(表型, "Float64") || strings.Contains(表型, "小数") {
 		c.写(fmt.Sprintf("  %s = call double @serica_fget(i8* %s, i64 %s)\n", 值, 表, idx))
 		c.寄存器[值] = "double"
+		return 值, nil
+	}
+	if strings.Contains(表型, "Text") || strings.Contains(表型, "文本") {
+		c.写(fmt.Sprintf("  %s = call i8* @serica_tget(i8* %s, i64 %s)\n", 值, 表, idx))
+		c.寄存器[值] = "i8*"
 		return 值, nil
 	}
 	c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))

@@ -90,6 +90,24 @@ func rt_fget(l *LFList, i int64) float64 {
 	return l.d[k]
 }
 
+// LTList 是 Serica 的文本列表：元素直接存 string。
+type LTList struct {
+	d []string
+}
+
+func rt_new_tlist() *LTList { return &LTList{d: []string{}} }
+
+func rt_tpush(l *LTList, v string) { l.d = append(l.d, v) }
+
+func rt_tget(l *LTList, i int64) string {
+	k := int(i) - 1
+	if k < 0 || k >= len(l.d) {
+		rt_raise("下标越界")
+		return ""
+	}
+	return l.d[k]
+}
+
 func rt_new_list() *LList { return &LList{d: []int64{}} }
 
 func rt_list_of(xs []int64) *LList { return &LList{d: xs} }
