@@ -21,6 +21,7 @@ const c运行时代码 = `#include <stdio.h>
 
 typedef struct { char *p; long len; } SText;
 typedef struct { long long *d; long n, cap; } SList;
+typedef struct { double *d; long n, cap; } SFList;
 /* tag + 双载荷槽：整数用 val，小数用 f（单槽装 double 会截断，§1.8.2.2） */
 typedef struct { long long tag; long long val; double f; SText *s; } SOpt;
 
@@ -247,6 +248,11 @@ SList *rt_new_list(void) {
     l->cap = 8; l->n = 0; l->d = (long long *)malloc(sizeof(long long) * 8);
     return l;
 }
+SFList *rt_new_flist(void) {
+    SFList *l = (SFList *)malloc(sizeof(SFList));
+    l->cap = 8; l->n = 0; l->d = (double *)malloc(sizeof(double) * 8);
+    return l;
+}
 
 // 带标签类型（可选/成败）：tag + 载荷（§1.8.2.2）
 SOpt rt_opt_make(long long tag, long long v) { SOpt r; r.tag = tag; r.val = v; return r; }
@@ -362,6 +368,10 @@ void rt_push(SList *l, long long v) {
     if (l->n == l->cap) { l->cap *= 2; l->d = (long long *)realloc(l->d, sizeof(long long) * l->cap); }
     l->d[l->n++] = v;
 }
+void rt_fpush(SFList *l, double v) {
+    if (l->n == l->cap) { l->cap *= 2; l->d = (double *)realloc(l->d, sizeof(double) * l->cap); }
+    l->d[l->n++] = v;
+}
 
 void rt_remove(SList *l, long long i) {
     long k = (long)i - 1;
@@ -381,6 +391,11 @@ void rt_insert(SList *l, long long i, long long v) {
 long long rt_len(SList *l) { return l ? l->n : 0; }
 
 long long rt_get(SList *l, long long i) {
+    long k = (long)i - 1;
+    if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return 0; }
+    return l->d[k];
+}
+double rt_fget(SFList *l, long long i) {
     long k = (long)i - 1;
     if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return 0; }
     return l->d[k];
@@ -757,7 +772,11 @@ func (r *渲染) 发主程序C() {
 	// 全局列表在入口分配：全局变量默认是 NULL，不分配的话追加/下标全是空操作
 	for _, g := range p.全局 {
 		if strings.Contains(g.类型, "list") {
-			r.行(fmt.Sprintf("%s = rt_new_list();", g.名))
+			初始化 := "rt_new_list"
+			if strings.Contains(g.类型, "Float64") || strings.Contains(g.类型, "小数") {
+				初始化 = "rt_new_flist"
+			}
+			r.行(fmt.Sprintf("%s = %s();", g.名, 初始化))
 		}
 	}
 	for _, ch := range p.通道 {

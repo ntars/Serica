@@ -160,6 +160,9 @@ func goType(t string) string {
 	case "Unit", "空":
 		return ""
 	}
+	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
+		return "*LFList"
+	}
 	if strings.HasPrefix(t, "(list") || t == "list" {
 		return "*LList"
 	}
@@ -201,6 +204,9 @@ func cType(t string) string {
 		return "SText*"
 	case "Unit", "空":
 		return "void"
+	}
+	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
+		return "SFList*"
 	}
 	if strings.HasPrefix(t, "(list") || t == "list" {
 		return "SList*"
@@ -249,6 +255,9 @@ func rustType(t string) string {
 		return "String"
 	case "Unit", "空":
 		return ""
+	}
+	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
+		return "LFList"
 	}
 	if strings.HasPrefix(t, "(list") || t == "list" {
 		return "LList"
@@ -1717,11 +1726,11 @@ func rust实参(名 string, 参 []string) []string {
 		if len(出) > 0 {
 			出[0] = "&" + 出[0]
 		}
-	case "rt_push", "rt_remove", "rt_insert", "rt_set":
+	case "rt_push", "rt_fpush", "rt_remove", "rt_insert", "rt_set":
 		if len(出) > 0 {
 			出[0] = "&mut " + 出[0]
 		}
-	case "rt_len", "rt_get", "rt_text_len", "rt_slice":
+	case "rt_len", "rt_get", "rt_fget", "rt_text_len", "rt_slice":
 		if len(出) > 0 {
 			出[0] = "&" + 出[0]
 		}
@@ -1910,7 +1919,13 @@ func (r *渲染) 发主程序Go(列表全局 []string) {
 	r.缩++
 	p := r.程
 	for _, 名 := range 列表全局 {
-		r.行(fmt.Sprintf("%s = rt_new_list()", 名))
+		初始化 := "rt_new_list"
+		for _, g := range r.程.全局 {
+			if g.名 == 名 && (strings.Contains(g.类型, "Float64") || strings.Contains(g.类型, "小数")) {
+				初始化 = "rt_new_flist"
+			}
+		}
+		r.行(fmt.Sprintf("%s = %s()", 名, 初始化))
 	}
 	for _, 例 := range 例子集(p) {
 		r.行("{")

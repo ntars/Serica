@@ -542,6 +542,9 @@ func (m *模块) 头() {
 		m.b.WriteString("declare void @serica_leak_report()\n")
 	}
 	m.b.WriteString("declare i8* @serica_list_new(i64)\n")
+	m.b.WriteString("declare i8* @serica_flist_new(i64)\n")
+	m.b.WriteString("declare void @serica_fappend(i8*, double)\n")
+	m.b.WriteString("declare double @serica_fget(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_append(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_insert(i8*, i64, i64)\n")
 	m.b.WriteString("declare void @serica_list_remove(i8*, i64)\n")
@@ -1825,15 +1828,30 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 	case "list-literal":
 		表 := c.模.新块() // 只借计数器生成唯一名
 		_ = 表
+		浮 := false
+		for _, 元 := range n.List[1:] {
+			if strings.Contains(元.Atom, ".") {
+				浮 = true
+				break
+			}
+		}
+		建, 追 := "serica_list_new", "serica_list_append"
+		if 浮 {
+			建, 追 = "serica_flist_new", "serica_fappend"
+		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
-		c.写(fmt.Sprintf("  %s = call i8* @serica_list_new(i64 %d)\n", 值, maxInt(4, len(n.List)-1)))
+		c.写(fmt.Sprintf("  %s = call i8* @%s(i64 %d)\n", 值, 建, maxInt(4, len(n.List)-1)))
 		for _, 元 := range n.List[1:] {
 			v, err := c.发表达式(元)
 			if err != nil {
 				return "", err
 			}
-			c.写(fmt.Sprintf("  call void @serica_list_append(i8* %s, i64 %s)\n", 值, c.转(v, "i64")))
+			槽 := "i64"
+			if 浮 {
+				槽 = "double"
+			}
+			c.写(fmt.Sprintf("  call void @%s(i8* %s, %s %s)\n", 追, 值, 槽, c.转(v, 槽)))
 		}
 		return 值, nil
 	case "array-literal":
@@ -2796,6 +2814,17 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 	}
 	值 := fmt.Sprintf("%%t%d", c.模.n)
 	c.模.n++
+	表型 := c.Serica类型[n.List[1].Atom]
+	if 表型 == "" {
+		if g, ok := c.模.全局[n.List[1].Atom]; ok {
+			表型 = g.类型
+		}
+	}
+	if strings.Contains(表型, "Float64") || strings.Contains(表型, "小数") {
+		c.写(fmt.Sprintf("  %s = call double @serica_fget(i8* %s, i64 %s)\n", 值, 表, idx))
+		c.寄存器[值] = "double"
+		return 值, nil
+	}
 	c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))
 	return 值, nil
 }

@@ -123,12 +123,13 @@
 | 项 | llvm-ir | go | c | rust |
 |---|---|---|---|---|
 | 文本类型 | `i8*` + 运行时不透明句柄 | `string` | `SText*` | `String` |
-| 列表类型 | `i8*` + `serica_list_*` | `*LList` | `SList*` | `LList`（`Rc<RefCell<Vec>>`） |
+| 列表类型 | `i8*` + `serica_list_*` / `serica_flist_*` | `*LList` / `*LFList` | `SList*` / `SFList*` | `LList` / `LFList`（`Rc<RefCell<Vec>>`） |
 | 记录 | 堆指针（G-02） | struct 值 | struct 值 | struct 值 |
-| 列表元素类型 | 只有 `i64` | 只有 `i64` | 只有 `i64` | 只有 `i64` |
+| 列表元素类型 | `i64` / `double` | `i64` / `f64` | `long long` / `double` | `i64` / `f64` |
 | 布尔字面量 | `i1` | `true/false` | `1/0` | `true/false` |
 
-**元素类型只有 `i64`** 意味着 `列表〈文本〉`、记录元素列表都编译不过；`std/字典` 因此设计成整数键。
+整数类与**小数**四目标已实测一致（`tests/端到端/小数列表.serica` → 四目标 `3.5`）；
+`列表〈文本〉`、`列表〈真假〉` 与记录元素列表仍编译不过（报 `E5007`），`std/字典` 因此设计成整数键。
 
 ---
 

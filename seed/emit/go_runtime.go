@@ -72,6 +72,24 @@ type LList struct {
 	d []int64
 }
 
+// LFList 是 Serica 的小数列表：与 LList 分开存，避免 C 后端那种静默截断。
+type LFList struct {
+	d []float64
+}
+
+func rt_new_flist() *LFList { return &LFList{d: []float64{}} }
+
+func rt_fpush(l *LFList, v float64) { l.d = append(l.d, v) }
+
+func rt_fget(l *LFList, i int64) float64 {
+	k := int(i) - 1
+	if k < 0 || k >= len(l.d) {
+		rt_raise("下标越界")
+		return 0
+	}
+	return l.d[k]
+}
+
 func rt_new_list() *LList { return &LList{d: []int64{}} }
 
 func rt_list_of(xs []int64) *LList { return &LList{d: xs} }

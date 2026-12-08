@@ -102,6 +102,13 @@ pub fn rt_opt_checked_val_f(o: SOpt, expect: i64) -> f64 {
 #[derive(Clone, Default)]
 pub struct LList { pub d: std::rc::Rc<std::cell::RefCell<Vec<i64>>> }
 
+#[derive(Clone, Default)]
+pub struct LFList { pub d: std::rc::Rc<std::cell::RefCell<Vec<f64>>> }
+
+impl LFList {
+    pub fn new() -> LFList { LFList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
+}
+
 impl LList {
     pub fn new() -> LList { LList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
     pub fn of(v: Vec<i64>) -> LList {
@@ -119,6 +126,10 @@ pub fn rt_arr_chk(i: i64, n: usize) -> usize {
 pub fn rt_new_list() -> LList { LList::new() }
 
 pub fn rt_push(l: &mut LList, v: i64) { l.d.borrow_mut().push(v); }
+
+pub fn rt_new_flist() -> LFList { LFList::new() }
+
+pub fn rt_fpush(l: &mut LFList, v: f64) { l.d.borrow_mut().push(v); }
 
 pub fn rt_remove(l: &mut LList, i: i64) {
     let k = (i - 1) as usize;
@@ -138,6 +149,13 @@ pub fn rt_get(l: &LList, i: i64) -> i64 {
     let k = (i - 1) as usize;
     let d = l.d.borrow();
     if k >= d.len() { drop(d); rt_raise("下标越界"); return 0; }
+    d[k]
+}
+
+pub fn rt_fget(l: &LFList, i: i64) -> f64 {
+    let k = (i - 1) as usize;
+    let d = l.d.borrow();
+    if k >= d.len() { drop(d); rt_raise("下标越界"); return 0.0; }
     d[k]
 }
 
