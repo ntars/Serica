@@ -548,6 +548,9 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i8* @serica_tlist_new(i64)\n")
 	m.b.WriteString("declare void @serica_tappend(i8*, i8*)\n")
 	m.b.WriteString("declare i8* @serica_tget(i8*, i64)\n")
+	m.b.WriteString("declare i8* @serica_blist_new(i64)\n")
+	m.b.WriteString("declare void @serica_bappend(i8*, i64)\n")
+	m.b.WriteString("declare i64 @serica_bget(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_append(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_insert(i8*, i64, i64)\n")
 	m.b.WriteString("declare void @serica_list_remove(i8*, i64)\n")
@@ -1848,6 +1851,8 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 			建, 追, 槽 = "serica_flist_new", "serica_fappend", "double"
 		case "Text":
 			建, 追, 槽 = "serica_tlist_new", "serica_tappend", "i8*"
+		case "Bool":
+			建, 追, 槽 = "serica_blist_new", "serica_bappend", "i64"
 		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
@@ -2829,6 +2834,11 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 	if strings.Contains(表型, "Float64") || strings.Contains(表型, "小数") {
 		c.写(fmt.Sprintf("  %s = call double @serica_fget(i8* %s, i64 %s)\n", 值, 表, idx))
 		c.寄存器[值] = "double"
+		return 值, nil
+	}
+	if strings.Contains(表型, "Bool") || strings.Contains(表型, "真假") {
+		c.写(fmt.Sprintf("  %s = call i64 @serica_bget(i8* %s, i64 %s)\n", 值, 表, idx))
+		c.寄存器[值] = "i64"
 		return 值, nil
 	}
 	if strings.Contains(表型, "Text") || strings.Contains(表型, "文本") {

@@ -91,6 +91,7 @@ typedef struct {
 } SList;
 typedef struct { double *d; long len, cap; } SFList;
 typedef struct { SText **d; long len, cap; } STList;
+typedef struct { long *d; long len, cap; } SBList;
 
 static long rune_len(const char *s) {
     long n = 0;
@@ -265,6 +266,30 @@ SText *serica_tget(STList *l, long idx) {
     if (!l || idx < 1 || idx > l->len) {
         serica_raise(serica_text_from("下标越界"));
         return serica_text_from("");
+    }
+    return l->d[idx - 1];
+}
+void *serica_blist_new(long cap) {
+    if (cap < 4) cap = 4;
+    SBList *l = (SBList *)malloc(sizeof(SBList));
+    l->len = 0; l->cap = cap;
+    l->d = (long *)calloc((size_t)cap, sizeof(long));
+    return l;
+}
+
+void serica_bappend(SBList *l, long v) {
+    if (l->len >= l->cap) {
+        long nc = l->cap * 2;
+        l->d = (long *)realloc(l->d, (size_t)nc * sizeof(long));
+        l->cap = nc;
+    }
+    l->d[l->len++] = v;
+}
+
+long serica_bget(SBList *l, long idx) {
+    if (!l || idx < 1 || idx > l->len) {
+        serica_raise(serica_text_from("下标越界"));
+        return 0;
     }
     return l->d[idx - 1];
 }

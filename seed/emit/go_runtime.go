@@ -108,6 +108,24 @@ func rt_tget(l *LTList, i int64) string {
 	return l.d[k]
 }
 
+// LBList 是 Serica 的布尔列表：元素存为 int64（0/1）。
+type LBList struct {
+	d []int64
+}
+
+func rt_new_blist() *LBList { return &LBList{d: []int64{}} }
+
+func rt_bpush(l *LBList, v int64) { l.d = append(l.d, v) }
+
+func rt_bget(l *LBList, i int64) int64 {
+	k := int(i) - 1
+	if k < 0 || k >= len(l.d) {
+		rt_raise("下标越界")
+		return 0
+	}
+	return l.d[k]
+}
+
 func rt_new_list() *LList { return &LList{d: []int64{}} }
 
 func rt_list_of(xs []int64) *LList { return &LList{d: xs} }
@@ -341,8 +359,8 @@ func rt_text_from_f64(v float64) string { return fmt.Sprint(v) }
 // 字符【n】：单个 Unicode 标量 → 单字符文本（§1.8.1.1）。
 func rt_text_from_char(v int64) string { return string(rune(v)) }
 
-func rt_text_from_bool(v bool) string {
-	if v {
+func rt_text_from_bool(v int64) string {
+	if v != 0 {
 		return "True"
 	}
 	return "False"

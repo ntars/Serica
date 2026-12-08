@@ -23,6 +23,7 @@ typedef struct { char *p; long len; } SText;
 typedef struct { long long *d; long n, cap; } SList;
 typedef struct { double *d; long n, cap; } SFList;
 typedef struct { SText **d; long n, cap; } STList;
+typedef struct { long *d; long n, cap; } SBList;
 /* tag + 双载荷槽：整数用 val，小数用 f（单槽装 double 会截断，§1.8.2.2） */
 typedef struct { long long tag; long long val; double f; SText *s; } SOpt;
 
@@ -416,6 +417,22 @@ double rt_fget(SFList *l, long long i) {
 SText *rt_tget(STList *l, long long i) {
     long k = (long)i - 1;
     if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return rt_text_lit(""); }
+    return l->d[k];
+}
+SBList *rt_new_blist(void) {
+    SBList *l = (SBList *)malloc(sizeof(SBList));
+    l->cap = 8; l->n = 0; l->d = (long *)malloc(sizeof(long) * 8);
+    return l;
+}
+
+void rt_bpush(SBList *l, long v) {
+    if (l->n == l->cap) { l->cap *= 2; l->d = (long *)realloc(l->d, sizeof(long) * l->cap); }
+    l->d[l->n++] = v;
+}
+
+long long rt_bget(SBList *l, long long i) {
+    long k = (long)i - 1;
+    if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return 0; }
     return l->d[k];
 }
 
