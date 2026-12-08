@@ -188,7 +188,8 @@ lower 按成员声明类型选 `rt_opt_make` / `rt_opt_make_f`，五层同步，
 - [ ] LSP 补全/跳转/重命名/格式化 + 编辑器语法高亮插件（当前只诊断）。
 - [ ] REPL 与调试器/DAP。
 - [x] CI `build`/`test` 三平台矩阵（ubuntu/macos/windows）+ `.c` 检查误判修复（收窄到构建产物、加 `core.quotepath=false`）；本地模拟 `.c` 检查通过、两个 workflow YAML 校验通过。
-- [ ] GitHub release 工作流（v1.0.0 已手工发布，未自动化）+ 系统级安装分发。
+- [x] GitHub release 工作流 `.github/workflows/release.yml`：tag `v*` 触发，三平台交叉编译 + `gh release create`，校验 tag 与 VERSION 一致；三平台二进制本地交叉编译实测成功、YAML 解析通过。
+- [ ] 系统级安装分发（包管理器 / 安装脚本）。
 - [ ] 规格正文纳入仓库 + 四处内部冲突裁决（`内联：`、err-029、并行锁、名字长度）+ 教程/API 文档。
 
 ### 六、自举编译器

@@ -1,0 +1,80 @@
+name: Release
+
+# tag（v*）推送时自动发布预编译二进制。
+# v1.0.0 是手工发布的；本工作流让后续版本不再依赖手工步骤。
+# 不引入第三方运行时依赖：只 Go 标准库构建 + GitHub 自带 CLI。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            artifact: serica-linux-amd64
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            artifact: serica-darwin-arm64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            artifact: serica-windows-amd64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 构建
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -o ${{ matrix.artifact }} ./seed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+
+  release:
+    name: 发布 Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: 校验 tag 与 VERSION 一致
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(cat VERSION)"
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::tag v$tag 与 VERSION $ver 不一致"
+            exit 1
+          fi
+          echo "一致：$ver"
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME:-$(cat VERSION | sed 's/^/v/')}"
+          title="Serica $(cat VERSION)"
+          gh release create "$tag" dist/*/* \
+            --title "$title" \
+            --generate-notes \
+            --verify-tag

@@ -403,6 +403,14 @@
 
 ### 7.2 安装
 
+**方式 A：从 GitHub Releases 下载预编译二进制（推荐）**
+
+`v1.0.0` 之后的 tag 会由 `.github/workflows/release.yml` 自动发布三个二进制：
+`serica-linux-amd64`、`serica-darwin-arm64`、`serica-windows-amd64.exe`。
+下载后放到 `PATH` 里即可。`v1.0.0` 本身是手工发布的，没有附带二进制。
+
+**方式 B：从源码构建**
+
 ```bash
 git clone https://github.com/ntars/Serica.git
 cd Serica
