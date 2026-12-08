@@ -86,8 +86,12 @@ jobs:
       - name: 校验无 .c 中间产物
         run: |
           set -euo pipefail
-          # 规格 0.1 红线第 1 条：构建产物中不得出现 .c 中间文件
-          hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' 2>/dev/null | grep -v '^spec/' || true)
+          # 规格 0.1 红线第 1 条：构建产物中不得出现 .c 中间文件。
+          # tests/转换器/ 与 tests/转换/ 下的 .c 是转换器的**输入夹具**（把 C 转成 Serica），
+          # 不是编译产物，不违反红线；tests/运行时/ 的 .c 是运行时压力测试夹具。
+          # 之前把它们一并判违规，导致 CI 恒红（README §15.1 #9），此处收窄范围。
+          hits=$(git -c core.quotepath=false ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' 2>/dev/null \
+            | grep -v '^spec/' | grep -v '^tests/' || true)
           if [ -n "$hits" ]; then
             echo "::error::出现 C/C++ 源码文件，违反自研约束"
             echo "$hits"

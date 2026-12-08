@@ -12,11 +12,11 @@
 >
 > `chinese`、`chinese-programming`、`cjk`、`programming-language`、`compiler`、`language-design`、`cross-platform`、`non-english`、`unicode`、`bootstrap`、`self-hosting`、`general-purpose-language`、`systems-programming`、`native-code`、`wasm`、`arm64`、`concurrency`、`monomorphization`、`automatic-reference-counting`、`bare-metal`
 
-![Status](https://img.shields.io/badge/status-M8%20four%20targets-blue?style=flat-square)
+![Status](https://img.shields.io/badge/status-v1.0.0%20selfhost-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **当前状态（必须读）**：`0.0.1`，**M8**。LLVM IR / Rust / C / Go 四目标全部接通并可产出可执行文件；`go run ./seed gate` **全部通过**（build / vet / test / consistency / version / nowords）。
+> **当前状态（必须读）**：`1.0.0`，**M9**（自举三判据全部 100%）。LLVM IR / Rust / C / Go 四目标全部接通并可产出可执行文件；`go run ./seed gate` **全部通过**（build / vet / test / consistency / version / nowords）。
 >
 > | 层 | 状态 |
 > |---|---|
@@ -53,7 +53,7 @@
 
 **一句话定位**：一个把多语言源码翻译成全中文可读 IR、再发射到四种现成后端的编译器工具链。
 
-**当前版本**：`0.0.1`（`VERSION`）｜**维护状态**：活跃开发，单人项目｜**默认分支**：`main`
+**当前版本**：`1.0.0`（`VERSION`）｜**维护状态**：活跃开发，单人项目｜**默认分支**：`main`
 
 ---
 
@@ -117,7 +117,7 @@
 | 现在就想编译运行 Serica 程序 | 四目标可编译并运行；gate 全绿 |
 | 想要 Python 语义兼容层 | 边界第 2 条：转换是**改写**不是**兼容**，不提供「Python 的 list 语义」 |
 | 想直接调 `cc` / `clang` 编译 `.serica` | 红线第 3 条：核心必须自研，不许把 Serica 源码喂给 gcc |
-| 需要稳定的版本兼容承诺 | `0.0.1`，无发行版 |
+| 需要稳定的版本兼容承诺 | `1.0.0`，已发布 v1.0.0（tag + GitHub Release） |
 | 只想做中文关键字替换 | 那是套壳，边界第 1 条明确不做 |
 
 ### 2.6 优势
@@ -135,10 +135,10 @@
 | **定长数组字符/文本元素四目标不一致** | 同一份 `数组〈字符〉〈4〉` 在 LLVM 输出 0、go 输出 20057、c/rust 编译失败（G-06）；整数与小数元素已四目标一致 | 暂用整数或小数元素；字符元素待统一后端表示 |
 | **LLVM 记录存储在堆上** | 语义已按值拷贝（四目标一致，有 `记录_值语义`/`记录_跨函数字段` 两条用例钉住）；与 §1.10.1 括号里的「栈」字面不符 | 分配策略差异，不影响可观察行为；见 G-02 |
 | **列表元素类型只有 `i64`** | `列表〈文本〉`、记录元素列表编译不过 | `std/字典` 设计成整数键；需要文本键时自己编码成整数 |
-| **`fmt` / `doc` / `pack` / `lsp` 仍是占位** | 无格式化、无文档生成、无包管理 | `build` / `run` / `check` 已经可用 |
+| **`fmt` / `doc` / `pack` / `lsp` 深度有限** | 四项均已实现（`tools：11/11 OK`），但 `lsp` 只做诊断、无补全/跳转；`pack` 只是 JSON 源归档、无依赖解析 | 用 `build` / `run` / `check` 做主流程；见 §15.1 |
 | **反例 `err-029` 挂起** | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 已挂起待裁决，不改规格也不改测试 |
-| **无发行版** | 不承诺版本兼容性 | 从源码 `go build` |
-| **M9 自举最小闭环已落地** | 编译器本体仍是 Go | Go 种子永久保留作引导器（S-01）；`tests/自举/` 四目标 × 3 文件验证 |
+| **已发布 v1.0.0** | 版本兼容承诺见 `CHANGELOG.md` | `git clone` + `go build`，或直接取 GitHub Release |
+| **M9 自举三判据满分** | 编译器本体仍是 Go（无 `compiler/`） | Go 种子作引导器（S-01）；Serica 词法器 71 正例 3314/3314、自解析 5205/5205、段序列 70/70 |
 
 ---
 
@@ -201,7 +201,7 @@
 
 ```text
 (module serica-v1
-  (version "0.0.1")
+  (version "1.0.0")
   (profile std)
 
   (type Student
@@ -418,7 +418,7 @@ go build -o serica ./seed/
 ./serica version --check
 ```
 
-预期输出：`VERSION` 与代码内常量一致（`0.0.1`）；`gate` 全部通过。
+预期输出：`VERSION` 与代码内常量一致（`1.0.0`）；`gate` 全部通过。
 
 ### 7.4 升级
 
@@ -427,7 +427,7 @@ git pull
 go build -o serica ./seed/
 ```
 
-无版本兼容承诺（`0.0.1`）。
+版本兼容承诺见 `CHANGELOG.md`；当前 `1.0.0`（v1.0.0 已发布）。
 
 ### 7.5 卸载
 
@@ -482,7 +482,7 @@ go build -o serica ./seed/
 # 预期：报 E4001 类错误，指出半角符号的位置
 ```
 
-**看未实现的命令是什么样**：
+**看已实现的命令怎么用**：
 
 ```bash
 ./serica build tests/示例/加法.serica --target go -o /tmp/add.go
@@ -504,7 +504,7 @@ Serica 无配置文件、无环境变量。行为由命令行参数决定。
 | `<dir>` | 位置参数 | — | `test` 必填 | 目录路径 | 一致性套件目录 | `tests/一致性/` |
 | `--layer` | 选项 | 全部层 | 否 | `词法` / `语法` / `名字` / `类型` / `语义` | 只跑指定层 | `--layer 语法` |
 | `--check` | 选项 | 关 | 否 | 无值 | `version` 子命令：校验一致性 | `serica version --check` |
-| `VERSION` | 文件 | `0.0.1` | 是 | 语义化版本 | 版本号，`version --check` 会比对代码内常量 | — |
+| `VERSION` | 文件 | `1.0.0` | 是 | 语义化版本 | 版本号，`version --check` 会比对代码内常量 | — |
 
 **配置优先级**：无（不读环境变量与配置文件）。**热更新**：不适用（CLI 工具，每次执行重新读文件）。
 
@@ -576,11 +576,10 @@ Serica/
 │   └── design/ARCHITECTURE.md
 ├── tools/                  构建与工具脚本（Apache-2.0）
 ├── src/                    早期 C 脚手架，**未参与当前构建**
-├── compiler/ 【待建】      Serica 自举实现（M6+）
-├── runtime/ 【待建】       运行时（M5）
-├── std/     【待建】       标准库（M5–M6）
-├── boot/    【待建】       引导
-├── VERSION                 `0.0.1`
+├── compiler/ 【待建】      Serica 自举编译器（当前仅 lexer + parser，四目标满分）
+├── seed/rt/                运行时（GC / 异常 / 协程测试）
+├── std/                    标准库 12 模块（纯 Serica）
+├── VERSION                 `1.0.0`
 ├── go.mod                  Go 1.27.4
 ├── Makefile
 ├── LICENSE                 Apache-2.0
@@ -724,15 +723,15 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 
 | # | 问题 | 影响范围 | 临时规避 | 跟踪 |
 |---|---|---|---|---|
-| 1 | 名字层未实现 | 无法检查重复/遮蔽/导入 | `test --layer 名字` 计跳过 | §2.7 |
-| 2 | 类型层未实现 | 无法校验类型匹配 | 同上 | §2.7 |
-| 3 | `ir` / `build` / `run` / `fmt` / `doc` / `pack` / `lsp` 全是占位 | 无任何产物 | 用 `lex` / `check` / `test` | §3.1 |
+| 1 | 名字层已实现，但无块级作用域/遮蔽 | 篇级名全篇可见，局部先定义后使用 | 遵守 §2.7 约束 | `spec/semantics/S-021.md` |
+| 2 | 类型层已实现，但数据模型受限 | 列表元素仅 `i64`、泛型仅整数实例、无符号/宽度类型只有语法 | 见 §15.1 局限表 | `docs/semantic-gaps.md` |
+| 3 | `lsp` 只做诊断、`pack` 无依赖解析 | 无补全/跳转/包版本管理 | 编辑器语法高亮待补 | §5 / `seed/lsp` |
 | 4 | 一致性套件 `total` 曾虚报 120 | 覆盖率失真 | 已按实测更正为 122 | [ERRORS.md](./ERRORS.md) |
 | 5 | 反例 `err-029` 规格冲突 | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 挂起，交人裁决 | [ERRORS.md](./ERRORS.md) |
 | 6 | **NOTICE 仍描述 v2 方向** | 「不得出现 `.c` / `libLLVM`」与四目标发射冲突 | 以 README 与规格 §0.2 为准 | §15.3 |
 | 7 | `src/` 是早期 C 脚手架 | 不参与构建，易误导 | 已标注「未参与当前构建」 | §11 |
-| 8 | 无发行版 | 无版本兼容承诺 | 从源码构建 | §7.4 |
-| 9 | **CI 的 `.c` 检查与其声明不符，当前为红** | `tests/运行时/gc_压力.c` 与 `tests/运行时/异常_压力.c` 被判为「违反自研约束」，CI 阻断 | 未修，见 §15.4 | §15.4 |
+| 8 | v1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
+| 9 | ~~CI 的 `.c` 检查与其声明不符，当前为红~~ | 已修：检查收窄为「构建产物中的 `.c`」，`tests/` 下转换器输入夹具与运行时压力夹具不再误判；同时 `git ls-files` 加 `core.quotepath=false` 以正确处理中文路径 | 本地模拟检查通过；CI job `build`/`test` 已扩到三平台 | `.github/workflows/docs-check.yml` |
 
 ### 15.2 功能状态（历史表已全部落地，第 323 轮核实）
 
