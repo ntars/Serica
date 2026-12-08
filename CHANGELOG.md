@@ -4,7 +4,31 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-当前仓库处于 **M8**：LLVM IR / Rust / C / Go 四目标均已接通并可产出可执行文件；`bash scripts/acceptance/all.sh` 30 个步骤全绿（`gate: ALL PASS`），一致性 220/220（跳过 1）、标准库 46/45、四目标 180/180、示例 40/40、诊断三行 121/121、语义登记 103/103。
+当前仓库处于 **M9**：自举三张卡全部达成，Serica 写的词法器与解析器能逐 token 解析 Serica 自身；`bash scripts/acceptance/all.sh` 全绿（`gate: ALL PASS`），验收台账 `acceptance --verify` 633 个文件一致。
+
+## [1.0.0] - 2026-12-08
+
+首个正式发布版。规格 v3.1 的全部核心判据均有命令级实测支撑，M9 自举闭环成立。
+
+### 自举
+
+- `tests/自举/分词完整.serica` 由 Serica 编写，对 71 个正例的分词结果与 Go 引导器**逐 token 完全一致**：3314 / 3314，覆盖率与精确率均 100.00%，低于 99% 的文件为 0。
+- 该词法器解析自己的源码同样逐 token 一致：5205 / 5205，覆盖率与精确率均 100.00%。
+- `tests/自举/段解析带形.serica` 产出的顶层段序列与 Go AST 一致：70 / 70 = 100.00%（导入展开按「本体段序列」口径对齐）。
+- 四个发射目标（llvm-ir / go / c / rust）均可编译运行自举程序。
+
+### 修复
+
+- 汇编段体内数字误产 token、篇名内词表词未屏蔽、小数点缺失、篇名内 `通用` 误产段标签。
+- Go AST 渲染器 `LockSection` / `ExportSection` 缺换行导致的段序列误判。
+- 内置名表优先于词表匹配的层级缺失（`文本化` 被 `文本` 截断）。
+- `『』` 字面量状态未接入产型屏蔽，以及字符串内 `（` 误开注释态。
+
+### 验证
+
+- 六项门禁 `build / vet / test / consistency / version / nowords` 全部 PASS。
+- 验收台账 `ACCEPTANCE.sha256` 封存 633 个文件，`acceptance --verify` 一致。
+- 词表 115 条、符号表 13 类、句式 16 类、正例 71 / 反例 137。
 
 ## [未发布]
 

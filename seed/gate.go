@@ -10,7 +10,7 @@ import (
 
 // 版本 是 VERSION 文件在程序里的唯一投影（手册 §9.1，R-SER-13）。
 // 改版本只改 VERSION，然后同步这一行；`serica version --check` 会核对。
-const 版本 = "0.0.1"
+const 版本 = "1.0.0"
 
 func cmdVersion(args []string) int {
 	check := false

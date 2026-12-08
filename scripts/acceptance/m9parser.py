@@ -9,6 +9,11 @@ for f in files:
     r=subprocess.run(['./serica','ast',f],capture_output=True,text=True)
     if r.returncode!=0: nogo+=1; continue
     want=[re.sub(r'段：$','：',x.strip()) for x in r.stdout.splitlines() if re.match(r'^  \S+段：$',x)]
+    # 导入展开归一化（R-SER-425）：Go 的 ast 命令会把 `导入：《X》` 引用模块的段
+    # （导出：/函数：…）展开到「导入：」之前；自举段解析只读单文件本体段。
+    # 两者语义层级不同，比较时统一对齐到「本体段序列」（从「导入：」起）。
+    if '导入：' in want:
+        want = want[want.index('导入：'):]
     r=subprocess.run(['./serica','run',lex,f,TMP],capture_output=True,text=True)
     if r.returncode!=0: fail+=1; continue
     r=subprocess.run(['./serica','run',par,TMP,OUT],capture_output=True,text=True)
