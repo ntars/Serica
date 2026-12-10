@@ -99,6 +99,8 @@ pub fn rt_opt_checked_val_f(o: SOpt, expect: i64) -> f64 {
     o.f
 }
 
+use std::any::Any;
+
 #[derive(Clone, Default)]
 pub struct LList { pub d: std::rc::Rc<std::cell::RefCell<Vec<i64>>> }
 
@@ -112,7 +114,7 @@ pub struct LTList { pub d: std::rc::Rc<std::cell::RefCell<Vec<String>>> }
 pub struct LBList { pub d: std::rc::Rc<std::cell::RefCell<Vec<i64>>> }
 
 #[derive(Clone, Default)]
-pub struct LRList { pub d: std::rc::Rc<std::cell::RefCell<Vec<Box<dyn std::any::Any>>>> }
+pub struct LRList { pub d: std::rc::Rc<std::cell::RefCell<Vec<Box<dyn Any>>>> }
 
 impl LBList {
     pub fn new() -> LBList { LBList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
@@ -169,13 +171,13 @@ pub fn rt_bget(l: &LBList, i: i64) -> i64 {
 
 pub fn rt_new_rlist() -> LRList { LRList::new() }
 
-pub fn rt_rpush(l: &mut LRList, v: Box<dyn std::any::Any>) { l.d.borrow_mut().push(v); }
+pub fn rt_rpush(l: &mut LRList, v: Box<dyn Any>) { l.d.borrow_mut().push(v); }
 
-pub fn rt_rget(l: &LRList, i: i64) -> Box<dyn std::any::Any> {
+pub fn rt_rget(l: &LRList, i: i64) -> Box<dyn Any> {
     let k = (i - 1) as usize;
-    let d = l.d.borrow();
-    if k >= d.len() { drop(d); rt_raise("下标越界"); return Box::new(0i64); }
-    d[k].clone()
+    let mut d = l.d.borrow_mut();
+    if k >= d.len() { drop(d); rt_raise("下标越界"); return Box::new(0 as i64); }
+    d.remove(k)
 }
 
 pub fn rt_remove(l: &mut LList, i: i64) {
@@ -710,6 +712,9 @@ func 常初值(p *程序, t string) string {
 		if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
 			return "LBList::new()"
 		}
+		if strings.HasPrefix(t, "(list 记录)") || strings.HasPrefix(t, "(list Record)") {
+			return "LRList::new()"
+		}
 		return "LList::new()"
 	case "String":
 		return "String::new()"
@@ -895,6 +900,18 @@ func (r *渲染) 发例值Rust在(t, 名 string, n *sir.Node, 只赋值 bool) {
 			for _, e := range n.List[1:] {
 				v, _ := 例值Rust(r.程, e)
 				r.行(fmt.Sprintf("rt_bpush(&mut %s, %s);", 名, v))
+			}
+			return
+		}
+		if strings.HasPrefix(t, "(list 记录)") || strings.HasPrefix(t, "(list Record)") {
+			if 只赋值 {
+				r.行(fmt.Sprintf("env.%s = rt_new_rlist();", 名))
+			} else {
+				r.行(fmt.Sprintf("let mut %s = rt_new_rlist();", 名))
+			}
+			for _, e := range n.List[1:] {
+				v, _ := 例值Rust(r.程, e)
+				r.行(fmt.Sprintf("rt_rpush(&mut %s, %s);", 名, v))
 			}
 			return
 		}

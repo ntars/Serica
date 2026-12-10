@@ -160,16 +160,17 @@ func goType(t string) string {
 	case "Unit", "空":
 		return ""
 	}
-	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
-		return "*LFList"
-	}
-	if strings.HasPrefix(t, "(list Text)") || strings.HasPrefix(t, "(list 文本)") {
-		return "*LTList"
-	}
-	if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
-		return "*LBList"
-	}
-	if strings.HasPrefix(t, "(list") || t == "list" {
+	if 槽 := 列表槽型(t); 槽 != "" {
+		switch 槽 {
+		case "Float64":
+			return "*LFList"
+		case "Text":
+			return "*LTList"
+		case "Bool":
+			return "*LBList"
+		case "Record":
+			return "*LRList"
+		}
 		return "*LList"
 	}
 	if 元, 长, ok := 数组形状(t); ok && 长 != "" {
@@ -211,16 +212,17 @@ func cType(t string) string {
 	case "Unit", "空":
 		return "void"
 	}
-	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
-		return "SFList*"
-	}
-	if strings.HasPrefix(t, "(list Text)") || strings.HasPrefix(t, "(list 文本)") {
-		return "STList*"
-	}
-	if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
-		return "SBList*"
-	}
-	if strings.HasPrefix(t, "(list") || t == "list" {
+	if 槽 := 列表槽型(t); 槽 != "" {
+		switch 槽 {
+		case "Float64":
+			return "SFList*"
+		case "Text":
+			return "STList*"
+		case "Bool":
+			return "SBList*"
+		case "Record":
+			return "SRList*"
+		}
 		return "SList*"
 	}
 	if 元, 长, ok := 数组形状(t); ok && 长 != "" {
@@ -268,16 +270,17 @@ func rustType(t string) string {
 	case "Unit", "空":
 		return ""
 	}
-	if strings.HasPrefix(t, "(list Float64)") || strings.HasPrefix(t, "(list 小数)") {
-		return "LFList"
-	}
-	if strings.HasPrefix(t, "(list Text)") || strings.HasPrefix(t, "(list 文本)") {
-		return "LTList"
-	}
-	if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
-		return "LBList"
-	}
-	if strings.HasPrefix(t, "(list") || t == "list" {
+	if 槽 := 列表槽型(t); 槽 != "" {
+		switch 槽 {
+		case "Float64":
+			return "LFList"
+		case "Text":
+			return "LTList"
+		case "Bool":
+			return "LBList"
+		case "Record":
+			return "LRList"
+		}
 		return "LList"
 	}
 	if 元, 长, ok := 数组形状(t); ok && 长 != "" {
@@ -393,6 +396,21 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			a, b = 条.P[0], 条.P[1]
 		}
 		switch 条.B {
+		// Go 的整数字面量 0 可以隐式赋给 bool（0 即 false），Rust 不行（E0308）。
+		// 比较结果声明成 i64 而表达式又得是布尔时，Rust 里把字面量 0/1 换成 false/true，
+		// 让 `let mut t2: i64 = t1 == 0` 这样的生成代码类型一致（R-SER-426）。
+		换字 := func(s string) string {
+			if r.语言 != "rust" || !是纯整数(s) {
+				return s
+			}
+			if s == "0" {
+				return "false"
+			}
+			if s == "1" {
+				return "true"
+			}
+			return s
+		}
 		case "teq":
 			if r.语言 == "c" {
 				return fmt.Sprintf("rt_text_eq(%s, %s)", a, b), true
@@ -411,11 +429,11 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			}
 			return fmt.Sprintf("%s %s %s", a, map[string]string{"tgt": ">", "tlt": "<", "tge": ">=", "tle": "<="}[条.B], b), true
 		case "and":
-			return fmt.Sprintf("%s && %s", a, b), true
+			return fmt.Sprintf("%s && %s", 换字(a), 换字(b)), true
 		case "or":
-			return fmt.Sprintf("%s || %s", a, b), true
+			return fmt.Sprintf("%s || %s", 换字(a), 换字(b)), true
 		}
-		return fmt.Sprintf("%s %s %s", a, 算符[条.B], b), true
+		return fmt.Sprintf("%s %s %s", a, 算符[条.B], 换字(b)), true
 	}
 	return "", false
 }
@@ -1337,6 +1355,8 @@ func 零字面(语言, t string) string {
 			return `""`
 		case "*LList":
 			return "rt_new_list()"
+		case "*LRList":
+			return "rt_new_rlist()"
 		case "SOpt":
 			return "SOpt{}"
 		}
@@ -1355,6 +1375,8 @@ func 零字面(语言, t string) string {
 			return "rt_empty_text()"
 		case "SList*":
 			return "rt_new_list()"
+		case "SRList*":
+			return "rt_new_rlist()"
 		case "SOpt":
 			return "rt_opt_make(0, 0)"
 		}
@@ -1373,6 +1395,8 @@ func 零字面(语言, t string) string {
 			return "String::new()"
 		case "LList":
 			return "LList::new()"
+		case "LRList":
+			return "LRList::new()"
 		case "SOpt":
 			return "SOpt::default()"
 		}
@@ -1808,6 +1832,30 @@ func (r *渲染) 发调用(条 指令) {
 	} else if r.语言 == "rust" && strings.HasPrefix(条.B, "rt_") {
 		实参 = strings.Join(rust实参(条.B, 条.P), ", ")
 	}
+	// 记录列表的槽是「装箱后的记录」：推入要留堆上副本，取出要解回记录类型
+	if 条.B == "rt_rpush" && len(条.P) >= 2 {
+		v := 条.P[1]
+		switch r.语言 {
+		case "c":
+			r.行(fmt.Sprintf("rt_rpush(%s, rt_rbox(&%s, sizeof(%s)));", 条.P[0], v, v))
+			return
+		case "rust":
+			r.行(fmt.Sprintf("rt_rpush(&mut %s, Box::new(%s));", 条.P[0], v))
+			return
+		}
+	}
+	if 条.B == "rt_rget" && 条.A != "" && 条.T != "" && 条.T != "Int64" {
+		switch r.语言 {
+		case "c":
+			rt := cType(条.T)
+			r.行(fmt.Sprintf("%s %s = *( %s *)rt_rget(%s);", rt, 条.A, rt, 实参))
+			return
+		case "rust":
+			rt := rustType(条.T)
+			r.行(fmt.Sprintf("let mut %s: %s = *rt_rget(%s).downcast::<%s>().unwrap();", 条.A, rt, 实参, rt))
+			return
+		}
+	}
 	if 条.B == "rt_push" && len(条.P) >= 2 {
 		if r.语言 == "rust" {
 			r.行(fmt.Sprintf("rt_push(&mut %s, %s);", 条.P[0], 条.P[1]))
@@ -1831,6 +1879,11 @@ func (r *渲染) 发调用(条 指令) {
 	}
 	switch r.语言 {
 	case "go":
+		// 记录列表的槽是 any：取出来要断回记录类型，后面才能直接点字段
+		if 条.B == "rt_rget" && 条.T != "" && 条.T != "Int64" && 条.T != "Record" {
+			r.行(fmt.Sprintf("var %s %s = %s(%s).(%s)", 条.A, goType(条.T), 条.B, 实参, goType(条.T)))
+			return
+		}
 		r.行(fmt.Sprintf("%s := %s(%s)", 条.A, 条.B, 实参))
 	case "c":
 		r.行(fmt.Sprintf("%s %s = %s(%s);", cType(条.T), 条.A, 条.B, 实参))
@@ -1939,16 +1992,17 @@ func (r *渲染) 发主程序Go(列表全局 []string) {
 	for _, 名 := range 列表全局 {
 		初始化 := "rt_new_list"
 		for _, g := range r.程.全局 {
-			if g.名 == 名 && (strings.Contains(g.类型, "Float64") || strings.Contains(g.类型, "小数")) {
+			if g.名 != 名 {
+				continue
+			}
+			switch 列表槽型(g.类型) {
+			case "Float64":
 				初始化 = "rt_new_flist"
-			}
-			if g.名 == 名 && (strings.Contains(g.类型, "Text") || strings.Contains(g.类型, "文本")) {
+			case "Text":
 				初始化 = "rt_new_tlist"
-			}
-			if g.名 == 名 && (strings.Contains(g.类型, "Bool") || strings.Contains(g.类型, "真假")) {
+			case "Bool":
 				初始化 = "rt_new_blist"
-			}
-			if g.名 == 名 && (strings.Contains(g.类型, "Record") || (strings.Contains(g.类型, "(list ") && strings.HasSuffix(g.类型, "Record)"))) {
+			case "Record":
 				初始化 = "rt_new_rlist"
 			}
 		}

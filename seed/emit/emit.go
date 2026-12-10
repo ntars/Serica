@@ -1847,13 +1847,22 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 				槽型 = "Float64"
 				break
 			}
-			// 记录列表：元素是记录构造（如 `点【横：3，纵：4】`）
-			// SIR 中记录构造的 head 是 "call-expr"，name 是记录类型名
-			if 元.Head() == "call-expr" {
-				// 检查这个 call-expr 是否是记录构造（即 name 是已定义的类型名）
-				if _, ok := c.模.记录[元.Atom]; ok {
+			// 记录列表：元素是记录构造（如 `点【横：3，纵：4】`）。
+			// 降级层把它发成 `(call <记录名> (labeled 字段 值)…)`——头是 "call"，
+			// 记录类型名在第二位；用 Is 判定，别名未 mangle 也不会漏。
+			if 元.Head() == "call" && 元.At(1) != nil {
+				if _, ok := c.模.记录[元.At(1).Atom]; ok {
 					槽型 = "Record"
 					break
+				}
+			}
+			// 元素是记录变量时按变量类型判定
+			if 元.Atom != "" {
+				if 变, ok := c.变量[元.Atom]; ok {
+					if _, ok := c.模.记录[变.言]; ok {
+						槽型 = "Record"
+						break
+					}
 				}
 			}
 		}
@@ -2239,10 +2248,48 @@ func (c *上下文) 言类型(n *sir.Node) string {
 			return "Text"
 		}
 	case "list-literal":
-		return "(list Int64)"
+		// 元素类型决定列表运行时族；这里必须回真实元素名，
+		// 不然索引/长度/字段访问都会按整数槽算（R-SER-06）
+		元型 := "Int64"
+		for _, 元 := range n.List[1:] {
+			if 元.Str {
+				元型 = "Text"
+				break
+			}
+			if strings.Contains(元.Atom, ".") {
+				元型 = "Float64"
+				break
+			}
+			if 元.Atom == "true" || 元.Atom == "false" {
+				元型 = "Bool"
+				break
+			}
+			if 元.Head() == "call" && 元.At(1) != nil {
+				if _, ok := c.模.记录[元.At(1).Atom]; ok {
+					元型 = 元.At(1).Atom
+					break
+				}
+			}
+			if 元.Atom != "" {
+				if 变, ok := c.变量[元.Atom]; ok {
+					if _, ok := c.模.记录[变.言]; ok {
+						元型 = 变.言
+						break
+					}
+				}
+			}
+		}
+		return "(list " + 元型 + ")"
 	case "call":
 		return c.调用类型(n)
 	case "index":
+		// 下标结果就是列表/数组的元素类型
+		if 元, ok := 单参型(c.言类型(n.List[1]), "list"); ok {
+			return 元
+		}
+		if 元, 长, ok := 数组形状(c.言类型(n.List[1])); ok && 长 != "" {
+			return 元
+		}
 		return "Int64"
 	case "field":
 		if len(n.List) >= 3 {
@@ -2779,6 +2826,11 @@ func (c *上下文) 发集合(n *sir.Node) (string, error) {
 		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
+		if 列表槽型(c.言类型(n.List[2])) == "Record" {
+			// 记录列表自有一套结构体，长度不能按整数列表读（SList 布局不同）
+			c.写(fmt.Sprintf("  %s = call i64 @serica_rlen(i8* %s)\n", 值, v))
+			return 值, nil
+		}
 		c.写(fmt.Sprintf("  %s = call i64 @serica_list_len(i8* %s)\n", 值, v))
 		return 值, nil
 	case "slice", "截取":
@@ -2839,31 +2891,27 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 	}
 	值 := fmt.Sprintf("%%t%d", c.模.n)
 	c.模.n++
-	表型 := c.Serica类型[n.List[1].Atom]
-	if 表型 == "" {
-		if g, ok := c.模.全局[n.List[1].Atom]; ok {
-			表型 = g.类型
+	表型 := c.言类型(n.List[1])
+	if 槽 := 列表槽型(表型); 槽 != "" {
+		switch 槽 {
+		case "Float64":
+			c.写(fmt.Sprintf("  %s = call double @serica_fget(i8* %s, i64 %s)\n", 值, 表, idx))
+			c.寄存器[值] = "double"
+			return 值, nil
+		case "Bool":
+			c.写(fmt.Sprintf("  %s = call i64 @serica_bget(i8* %s, i64 %s)\n", 值, 表, idx))
+			c.寄存器[值] = "i64"
+			return 值, nil
+		case "Text":
+			c.写(fmt.Sprintf("  %s = call i8* @serica_tget(i8* %s, i64 %s)\n", 值, 表, idx))
+			c.寄存器[值] = "i8*"
+			return 值, nil
+		case "Record":
+			// 记录槽里放的是记录指针，取出来直接就是记录本身
+			c.写(fmt.Sprintf("  %s = call i8* @serica_rget(i8* %s, i64 %s)\n", 值, 表, idx))
+			c.寄存器[值] = "i8*"
+			return 值, nil
 		}
-	}
-	if strings.Contains(表型, "Float64") || strings.Contains(表型, "小数") {
-		c.写(fmt.Sprintf("  %s = call double @serica_fget(i8* %s, i64 %s)\n", 值, 表, idx))
-		c.寄存器[值] = "double"
-		return 值, nil
-	}
-	if strings.Contains(表型, "Bool") || strings.Contains(表型, "真假") {
-		c.写(fmt.Sprintf("  %s = call i64 @serica_bget(i8* %s, i64 %s)\n", 值, 表, idx))
-		c.寄存器[值] = "i64"
-		return 值, nil
-	}
-	if strings.Contains(表型, "Text") || strings.Contains(表型, "文本") {
-		c.写(fmt.Sprintf("  %s = call i8* @serica_tget(i8* %s, i64 %s)\n", 值, 表, idx))
-		c.寄存器[值] = "i8*"
-		return 值, nil
-	}
-	if strings.Contains(表型, "Record") || (strings.Contains(表型, "(list ") && strings.HasSuffix(表型, "Record)")) {
-		c.写(fmt.Sprintf("  %s = call i8* @serica_rget(i8* %s, i64 %s)\n", 值, 表, idx))
-		c.寄存器[值] = "i8*"
-		return 值, nil
 	}
 	c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))
 	return 值, nil
@@ -3513,9 +3561,16 @@ func (m *模块) 发主函数() error {
 		}
 		句 := fmt.Sprintf("%%g%d", m.n)
 		m.n++
-		if strings.Contains(g.类型, "Record") || (strings.Contains(g.类型, "(list ") && strings.HasSuffix(g.类型, "Record)")) {
+		switch 列表槽型(g.类型) {
+		case "Float64":
+			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_flist_new(i64 0)\n", 句))
+		case "Text":
+			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_tlist_new(i64 0)\n", 句))
+		case "Bool":
+			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_blist_new(i64 0)\n", 句))
+		case "Record":
 			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_rlist_new(i64 0)\n", 句))
-		} else {
+		default:
 			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_list_new(i64 0)\n", 句))
 		}
 		m.b.WriteString(fmt.Sprintf("  store i8* %s, i8** @g_%s\n", 句, 名))
@@ -4167,6 +4222,33 @@ func (c *上下文) 发并行(n *sir.Node) error {
 }
 
 // 单参型 取出 `(头 T)` 里的 T。
+// 列表槽型 按元素类型选列表运行时族（R-SER-06、§1.10.4）：
+// 整数/正整数/字符 → 整数槽；小数 → 小数槽；文本 → 文本槽；真假 → 布尔槽；
+// 其余元素类型名一律视为记录 → 记录槽（槽里放记录指针）。
+// 返回空串表示这个类型不是列表。
+func 列表槽型(t string) string {
+	元, ok := 单参型(t, "list")
+	if !ok {
+		if strings.TrimSpace(t) == "list" {
+			return "Int64"
+		}
+		return ""
+	}
+	switch 元 {
+	case "Float64", "小数":
+		return "Float64"
+	case "Text", "文本":
+		return "Text"
+	case "Bool", "真假":
+		return "Bool"
+	case "Int64", "Nat64", "整数", "正整数", "Char", "字符":
+		return "Int64"
+	case "Record":
+		return "Record"
+	}
+	return "Record"
+}
+
 func 单参型(t, 头 string) (string, bool) {
 	t = strings.TrimSpace(t)
 	前 := "(" + 头 + " "

@@ -16311,3 +16311,29 @@ T-M9-03: "用 Serica lexer+parser 编译 Serica lexer" — 自举闭包成立。
 
 - **判据2**: 反例131/132/133在cases.json中注册为error类型（之前只有ok类型，导致"预期通过实际报错"）
 - **metrics.json**: 一致性从222→225，条目从223→226（同步新增的3个反例）
+
+## R-SER-425 记录元素列表四目标闭环（第 609 轮）
+
+**阶段 4 完成**：`列表〈记录〉` 在 Go/C/Rust/LLVM 四后端全链路打通，`tests/端到端/记录列表.serica` 四目标对拍全为 `5`。
+
+### 改动清单
+
+- **seed/check/types.go**：`查列表元素类型()` 由「非内置类型名一律放行」改为「内置非记录类型（引用/指针/数组/函数/联合/情形）报 E5007，用户记录类型放行」——之前任何未知类型名都会静默落到记录槽，把 `列表〈引用〉` 这类应报错的形态放行了。
+- **seed/emit/emit.go**：新增 `列表槽型(t)` 统一按元素类型分派列表运行时族（Int64/Float64/Text/Bool/Record）；`言类型()` 的 list-literal 分支从恒返 `(list Int64)` 改为回真实元素名（字符串/浮点/真假/记录构造/记录变量五路判定）；`发下标()`/`发集合()` 改走 `列表槽型` 分派，记录列表读 `serica_rlen`/`serica_rget`。
+- **seed/emit/render.go**：`goType`/`cType`/`rustType` 的列表分支改用 `列表槽型` 分派，补 `*LRList`/`SRList*`/`LRList` 三族映射与零字面；`发调用()` 补 `rt_rpush`（C 走 `rt_rbox(&v, sizeof(v))` 堆拷贝、Rust 走 `Box::new(v)`）与 `rt_rget`（C 解引用回记录类型、Rust `downcast::<T>()`、Go 类型断言）的特化发射。
+- **seed/emit/render_rust.go**：`LRList` 元素从 `Vec<*const c_void>` 改为 `Vec<Box<dyn Any>>`（去掉无效的 `+ Clone` 尝试），`rt_rget` 从 `d[k].clone()` 改为 `d.remove(k)` 所有权转移——`dyn Any` 不是 `Clone` 定尺类型，`Box::clone` 浅拷裸指针会双释放；`remove` 的「取走」语义与 C 后端 `*ptr` 解引用在记录按值拷贝的语义下对拍一致。
+- **seed/emit/render_c.go + seed/rt/runtime_c.txt**：`SRList{void **d; ...}` 与 `serica_rlist_new/rappend/rlen/rget` 运行时；`rt_rbox` 做 `malloc+memcpy` 堆拷贝。
+- **seed/emit/targets.go**：三地址层的列表取项/构造/长度三处改用 `单参型`+`列表槽型` 分派，记录列表走 `rt_new_rlist`/`rt_rpush`/`rt_rget`/`rt_rlen`。
+- **tests**：`tests/端到端/记录列表.serica` 新增（四目标 `5`）；反例 134 由 `列表〈记录〉` 改为 `列表〈引用〉`（记录已支持，引用才是真反例），cases.json 登记 total 226→227。
+- **docs**：semantic-gaps.md 平台差异表补记录槽（`i8*`/`any`/`void*`/`Box<dyn Any>`）与五类元素对拍结论；README 局限行更新为「五类已对拍、内置非记录仍报 E5007」；TODO 阶段 4 勾选。
+
+### 已知遗留（非本轮引入）
+
+- **TestRust目标示例**（`tests/示例/奇偶.serica` 等）：`let t2: i64 = t1 == 0` 的 bool/i64 声明错配，基线（stash 后）同样失败，属既有回归，未在本轮范围内。
+- **验收台账**（ACCEPTANCE.sha256）：cases.json 与反例 134 内容变更后需重封印；seal 脚本走审批提示，本会话审批已禁用，留待人类轮次执行。
+
+### 验证
+
+- `go build ./seed` 通过；`go test ./seed/check ./seed/lower ./seed/parse ./seed/sir ./seed/emit -run 'TestGo|TestC|TestLLVM'` 全绿。
+- 记录列表四目标：go `5` / c `5` / rust `5` / llvm-ir `5`。
+- 反例 134：`./serica check` 报 `E5007 本版未实现：元素类型只支持 整数/正整数/字符/小数/文本/真假/记录。`。

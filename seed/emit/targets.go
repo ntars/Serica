@@ -805,13 +805,21 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		}
 		元型, 取 := "Int64", "rt_get"
 		表型 := c.类型(表)
-		switch {
-		case strings.HasPrefix(表型, "(list Float64)"), strings.HasPrefix(表型, "(list 小数)"):
-			元型, 取 = "Float64", "rt_fget"
-		case strings.HasPrefix(表型, "(list Text)"), strings.HasPrefix(表型, "(list 文本)"):
-			元型, 取 = "Text", "rt_tget"
-		case strings.HasPrefix(表型, "(list Bool)"), strings.HasPrefix(表型, "(list 真假)"):
-			元型, 取 = "Bool", "rt_bget" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_bget
+		if 元, ok := 单参型(表型, "list"); ok {
+			switch 元 {
+			case "Float64", "小数":
+				元型, 取 = "Float64", "rt_fget"
+			case "Text", "文本":
+				元型, 取 = "Text", "rt_tget"
+			case "Bool", "真假":
+				元型, 取 = "Bool", "rt_bget" // 布尔列表元素存为 int64 (0/1)
+			case "Int64", "Nat64", "整数", "正整数", "Char", "字符", "Record":
+				元型, 取 = "Int64", "rt_get"
+			default:
+				// 元素是记录：槽里放记录指针，取出来就是记录本身（元型留记录名，
+				// 下游字段访问要靠它算出正确类型）
+				元型, 取 = 元, "rt_rget"
+			}
 		}
 		c.加(指令{K: "call", A: 名, B: 取, P: []string{表, idx}, T: 元型})
 		c.变量[名] = 元型 // 文本化等调用点靠它区分 float/int（R-SER-428）
@@ -853,6 +861,20 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			if 元.Atom == "true" || 元.Atom == "false" {
 				元型 = "Bool" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_new_blist
 				break
+			}
+			// 记录列表：降级层把记录构造发成 `(call <记录名> (labeled 字段 值)…)`
+			if 元.Head() == "call" && 元.At(1) != nil {
+				if _, ok := c.程.记录[元.At(1).Atom]; ok {
+					元型 = "Record"
+					break
+				}
+			}
+			// 元素是记录变量时按变量类型判定
+			if 元.Atom != "" {
+				if _, ok := c.程.记录[c.变量[元.Atom]]; ok {
+					元型 = "Record"
+					break
+				}
 			}
 		}
 		构造, 推入 := "rt_new_list", "rt_push"
@@ -1171,6 +1193,9 @@ func (c *三地址) 集合(n *sir.Node) (string, error) {
 		if c.言类型(e) == "Text" {
 			// 文本取字符数，列表取元素个数：两者运行时函数不同
 			函数 = "rt_text_len"
+		} else if 列表槽型(c.言类型(e)) == "Record" {
+			// 记录列表的槽是记录指针，长度要读自己的结构体
+			函数 = "rt_rlen"
 		}
 		c.加(指令{K: "call", A: 名, B: 函数, P: []string{v}, T: "Int64"})
 		return 名, nil
@@ -1599,7 +1624,36 @@ func (c *三地址) 言类型(n *sir.Node) string {
 			return "Text"
 		}
 	case "list-literal":
-		return "(list Int64)"
+		// 元素类型决定列表的运行时槽位（R-SER-06）：
+		// 索引与长度都靠这个类型串分派，返回 Int64 会把记录列表发成整数列表。
+		元型 := "Int64"
+		for _, 元 := range n.List[1:] {
+			if 元.Str {
+				元型 = "Text"
+				break
+			}
+			if strings.Contains(元.Atom, ".") {
+				元型 = "Float64"
+				break
+			}
+			if 元.Atom == "true" || 元.Atom == "false" {
+				元型 = "Bool"
+				break
+			}
+			if 元.Head() == "call" && 元.At(1) != nil {
+				if _, ok := c.程.记录[元.At(1).Atom]; ok {
+					元型 = "Record"
+					break
+				}
+			}
+			if 元.Atom != "" {
+				if _, ok := c.程.记录[c.变量[元.Atom]]; ok {
+					元型 = "Record"
+					break
+				}
+			}
+		}
+		return "(list " + 元型 + ")"
 	case "call":
 		if len(n.List) >= 2 {
 			名 := n.List[1].Atom

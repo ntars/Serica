@@ -144,6 +144,8 @@ func rt_rget(l *LRList, i int64) any {
 	return l.d[k]
 }
 
+func rt_rlen(l *LRList) int64 { return int64(len(l.d)) }
+
 func rt_new_list() *LList { return &LList{d: []int64{}} }
 
 func rt_list_of(xs []int64) *LList { return &LList{d: xs} }

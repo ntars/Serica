@@ -123,13 +123,14 @@
 | 项 | llvm-ir | go | c | rust |
 |---|---|---|---|---|
 | 文本类型 | `i8*` + 运行时不透明句柄 | `string` | `SText*` | `String` |
-| 列表类型 | `i8*` + `serica_list_*` / `serica_flist_*` / `serica_tlist_*` / `serica_blist_*` | `*LList` / `*LFList` / `*LTList` / `*LBList` | `SList*` / `SFList*` / `STList*` / `SBList*` | `LList` / `LFList` / `LTList` / `LBList`（`Rc<RefCell<Vec>>`） |
+| 列表类型 | `i8*` + `serica_list_*` / `serica_flist_*` / `serica_tlist_*` / `serica_blist_*` / `serica_rlist_*` | `*LList` / `*LFList` / `*LTList` / `*LBList` / `*LRList` | `SList*` / `SFList*` / `STList*` / `SBList*` / `SRList*` | `LList` / `LFList` / `LTList` / `LBList` / `LRList`（`Rc<RefCell<Vec>>`） |
 | 记录 | 堆指针（G-02） | struct 值 | struct 值 | struct 值 |
-| 列表元素类型 | `i64` / `double` / `i8*` / `i64`(真假) | `i64` / `f64` / `string` / `int64`(真假) | `long long` / `double` / `SText*` / `int64`(真假) | `i64` / `f64` / `String` / `int64`(真假) |
+| 列表元素类型 | `i64` / `double` / `i8*` / `i64`(真假) / `i8*`(记录) | `i64` / `f64` / `string` / `int64`(真假) / `any`(记录) | `long long` / `double` / `SText*` / `int64`(真假) / `void*`(记录) | `i64` / `f64` / `String` / `int64`(真假) / `Box<dyn Any>`(记录) |
 | 布尔字面量 | `i1` | `true/false` | `1/0` | `true/false` |
 
-整数类、**小数**、**文本**与**真假**四目标已实测一致（`tests/端到端/小数列表.serica` → `3.5`、`tests/端到端/文本列表.serica` → `乙`、`tests/端到端/真假列表.serica` → `假`）；
-记录元素列表仍编译不过（报 `E5007`），`std/字典` 因此设计成整数键。
+整数类、**小数**、**文本**、**真假**与**记录**五类元素列表四目标已实测一致（`tests/端到端/小数列表.serica` → `3.5`、`tests/端到端/文本列表.serica` → `乙`、`tests/端到端/真假列表.serica` → `假`、`tests/端到端/记录列表.serica` → `5`）。
+记录元素列表走专用槽（`rt_new_rlist` / `rt_rpush` / `rt_rget`），Rust 侧用 `Box<dyn Any>` 存任意记录类型，下标取值时 `downcast` 回具体记录结构体。
+反例 `tests/一致性/反例/134_列表元素类型不支持.serica` 用 `列表〈引用〉` 钉住 E5007（指针/引用/数组/函数/联合等内置非记录类型仍不支持作为列表元素）。
 
 ---
 

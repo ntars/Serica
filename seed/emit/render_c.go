@@ -454,6 +454,16 @@ void rt_rpush(SRList *l, void *v) {
     l->d[l->n++] = v;
 }
 
+/* 记录是值类型，塞进 void* 槽必须在堆上留一份副本：
+   直接取局部变量地址会在函数返回后悬空（§1.10.4）。 */
+void *rt_rbox(const void *src, long long sz) {
+    void *p = malloc((size_t)sz);
+    memcpy(p, src, (size_t)sz);
+    return p;
+}
+
+long long rt_rlen(SRList *l) { return l ? l->n : 0; }
+
 void rt_set(SList *l, long long i, long long v) {
     long k = (long)i - 1;
     if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return; }
@@ -826,14 +836,15 @@ func (r *渲染) 发主程序C() {
 	for _, g := range p.全局 {
 		if strings.Contains(g.类型, "list") {
 			初始化 := "rt_new_list"
-			if strings.Contains(g.类型, "Float64") || strings.Contains(g.类型, "小数") {
+			switch 列表槽型(g.类型) {
+			case "Float64":
 				初始化 = "rt_new_flist"
-			}
-			if strings.Contains(g.类型, "Text") || strings.Contains(g.类型, "文本") {
+			case "Text":
 				初始化 = "rt_new_tlist"
-			}
-			if strings.Contains(g.类型, "Bool") || strings.Contains(g.类型, "真假") {
+			case "Bool":
 				初始化 = "rt_new_blist"
+			case "Record":
+				初始化 = "rt_new_rlist"
 			}
 			r.行(fmt.Sprintf("%s = %s();", g.名, 初始化))
 		}

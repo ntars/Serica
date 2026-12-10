@@ -92,6 +92,7 @@ typedef struct {
 typedef struct { double *d; long len, cap; } SFList;
 typedef struct { SText **d; long len, cap; } STList;
 typedef struct { long *d; long len, cap; } SBList;
+typedef struct { void **d; long len, cap; } SRList; /* 记录列表：槽是记录指针 */
 
 static long rune_len(const char *s) {
     long n = 0;
@@ -317,6 +318,34 @@ void serica_list_remove(SList *l, long idx) {
 }
 
 long serica_list_len(SList *l) { return l ? l->len : 0; }
+
+SRList *serica_rlist_new(long cap) {
+    if (cap < 4) cap = 4;
+    SRList *l = (SRList *)malloc(sizeof(SRList));
+    l->len = 0; l->cap = cap;
+    l->d = (void **)calloc((size_t)cap, sizeof(void *));
+    return l;
+}
+
+void serica_rappend(SRList *l, void *v) {
+    if (!l) return;
+    if (l->len >= l->cap) {
+        long nc = l->cap * 2;
+        l->d = (void **)realloc(l->d, (size_t)nc * sizeof(void *));
+        l->cap = nc;
+    }
+    l->d[l->len++] = v;
+}
+
+long serica_rlen(SRList *l) { return l ? l->len : 0; }
+
+void *serica_rget(SRList *l, long idx) {
+    if (!l || idx < 1 || idx > l->len) {
+        serica_raise(serica_text_from("下标越界"));
+        return 0;
+    }
+    return l->d[idx - 1];
+}
 
 /* 越界：手册 §1.12.2 要求抛「下标越界」，但这里先保持静默返回 0（R-SER-211 待办）。
    改成 serica_raise 会让 tests/转换 的三个排序样例在 llvm-ir 上失败，
