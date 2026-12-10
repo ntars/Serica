@@ -342,7 +342,7 @@ Same repository, same grammar, same type system; only the available feature set 
 
 - **Scenario**: after self-hosting, is the Go seed compiler still useful?
 - **Approach**: keep it permanently as the bootstrapper (S-01).
-- **Reason**: a self-hosting chain needs a starting point. Deleting the seed removes a trustworthy bootstrap path when rebuilding from scratch. The old NOTICE wording "the seed compiler is deleted after self-hosting" has been superseded by S-01.
+- **Reason**: a self-hosting chain needs a starting point. Deleting the seed removes a trustworthy bootstrap path when rebuilding from scratch. The old third-party notice wording "the seed compiler is deleted after self-hosting" has been superseded by S-01.
 
 ---
 
@@ -371,20 +371,20 @@ Same repository, same grammar, same type system; only the available feature set 
 
 ### 6.3 Dependency details
 
-See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("build outputs must not contain `.c` intermediates or `libLLVM`"), which conflicts with v3's four-target emission and needs syncing. Until then, this README and spec §0.2 take precedence.
+See [THIRD-PARTY.md](./THIRD-PARTY.md). There are no third-party source dependencies: the compiler, runtime, standard library and toolchain are all original implementations. Downstream toolchains (`go` / `cc` / `rustc` / `llc`) are installed by the user and are not distributed with this project.
 
 ### 6.4 Licence layering
 
-**Apache-2.0 + MIT layering**: code under Apache-2.0, language spec and tests under MIT.
+**Single MIT licence**: the full text is in [LICENSE](./LICENSE). It applies uniformly to all source, spec, tests and scripts — no per-directory split, no second licence.
 
 | Content | Path | Licence |
 |---|---|---|
-| Compiler implementation | `seed/`, `compiler/`, `runtime/`, `std/` | Apache-2.0 |
+| Compiler implementation | `seed/`, `compiler/`, `runtime/`, `std/` | MIT |
 | Language spec and docs | `spec/`, `docs/`, `README*.md` | MIT |
 | Test cases | `tests/` | MIT |
-| Build and tool scripts | `tools/`, `Makefile` | Apache-2.0 |
+| Build and tool scripts | `tools/`, `Makefile` | MIT |
 
-Third-party components are listed in [THIRD-PARTY.md](./THIRD-PARTY.md).
+Third-party toolchains and trademark notices are in [THIRD-PARTY.md](./THIRD-PARTY.md).
 
 ---
 
@@ -568,7 +568,7 @@ Serica/
 │       └── 反例/
 ├── docs/                   Design documents
 │   └── design/ARCHITECTURE.md
-├── tools/                  Build and tool scripts (Apache-2.0)
+├── tools/                  Build and tool scripts
 ├── src/                    Early C scaffolding, **not part of the current build**
 ├── compiler/ [to create]   Self-hosted implementation (M6+)
 ├── runtime/  [to create]   Runtime (M5)
@@ -577,9 +577,7 @@ Serica/
 ├── VERSION                 `0.0.1`
 ├── go.mod                  Go 1.27.4
 ├── Makefile
-├── LICENSE                 Apache-2.0
-***REMOVED***
-├── THIRD-PARTY.md          Third-party components and trademark notice
+├── LICENSE                 MIT licence text
 ├── CHANGELOG.md            Keep a Changelog format
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
@@ -587,7 +585,7 @@ Serica/
 ├── ERRORS.md               Error and correction log
 ├── PROGRESS.md
 ├── TODO.md
-└── NOTICE                  ⚠️ Still describes the v2 direction, needs syncing
+└── THIRD-PARTY.md          Third-party components and trademark notice
 ```
 
 | Layer | Responsibility | Excludes |
@@ -699,7 +697,7 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 | Version | Status |
 |---|---|
 | 1.27.4 | ✅ Pinned by `go.mod` |
-| ≥1.23 | ✅ Lower bound declared in NOTICE |
+| ≥1.23 | ✅ Lower bound declared in THIRD-PARTY.md |
 | <1.23 | ❌ Unsupported |
 
 ### 14.4 Explicitly unsupported
@@ -723,7 +721,7 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 | 3 | `ir` / `build` / `run` / `fmt` / `doc` / `pack` / `lsp` are all placeholders | No artifacts at all | Use `lex` / `check` / `test` | §3.1 |
 | 4 | Suite `total` was overstated at 120 | Coverage distorted | Corrected to the measured 122 | [ERRORS.md](./ERRORS.md) |
 | 5 | Negative case `err-029` conflicts with the spec | §1.4.5 vs §1.19#29; positive case `全词.serica:41,44` contradicts | Suspended pending a human ruling | [ERRORS.md](./ERRORS.md) |
-| 6 | **NOTICE still describes the v2 direction** | "No `.c` / no `libLLVM`" conflicts with four-target emission | This README and spec §0.2 take precedence | §15.3 |
+| 6 | ~~NOTICE still describes the v2 direction~~ | Rewritten for v3 as `THIRD-PARTY.md`; the "no `.c` / no `libLLVM`" wording is gone | Fixed | §15.3 |
 | 7 | `src/` is early C scaffolding | Not in the build; misleading | Labelled "not part of the current build" | §11 |
 | 8 | No releases | No version compatibility promise | Build from source | §7.4 |
 | 9 | **The CI `.c` check contradicts what it claims to check; currently red** | `tests/运行时/gc_压力.c` and `tests/运行时/异常_压力.c` are flagged as "violating the self-implementation constraint" and block CI | Not fixed, see §15.4 | §15.4 |
@@ -747,7 +745,7 @@ Go cross-compiles to all of these; unverified items still `go build` fine.
 
 ### 15.3 Documentation to sync
 
-- **`NOTICE`**: still says "build outputs must not contain `.c` intermediates or `libLLVM`", directly contradicting v3's four-target emission (which includes LLVM IR and C). Sections "build-time toolchain" and "link-time components" need rewriting for v3.
+- **`THIRD-PARTY.md`**: the "build-time toolchain" and "link-time components" sections are rewritten for v3; the old wording that contradicted four-target emission is removed.
 - **`spec/SERICA_LANG_SPEC.md`**: §1.4.5 conflicts with §1.19#29; needs a spec revision (decision record + sign-off).
 
 ### 15.4 The CI `.c` check contradicts its own stated rule
@@ -835,7 +833,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning fol
 | 7 | M5–M6: standard library | Not started | 0.5.0 |
 | 8 | `serica-bare` profile's eight items (`unsafe` / inline assembly / raw pointers / `repr(C)` / `volatile` / linker scripts / bare-metal triples / `no_std`) | Not started | 0.6.0 |
 | 9 | M6+: self-hosting (rewrite the compiler in Serica) | Not started | 1.0.0 |
-| 10 | Sync `NOTICE` to the v3 direction | Pending | TBD |
+| 10 | ~~Sync `NOTICE` to the v3 direction~~ | Done — now `THIRD-PARTY.md`, aligned with v3 | Done |
 | 11 | Resolve the §1.4.5 vs §1.19#29 conflict | Decision needed | TBD |
 | 12 | Formatter / LSP / package manager | Not started | TBD |
 
@@ -897,18 +895,17 @@ See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 ## 19. Copyright and Licence
 
 ```text
-Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT (spec & tests).
+Copyright © 2026 Serica contributors. Licensed under the MIT License.
 ```
 
-- **Code licence**: Apache-2.0, full text in [LICENSE](./LICENSE). SPDX: `Apache-2.0`
-- **Spec and test licence**: MIT, full text in [LICENSE](./LICENSE). SPDX: `MIT`
-- **Why the split**: Apache-2.0 carries an explicit patent grant and patent-retaliation clause, suited to being referenced, linked and redistributed; MIT covers the spec and cases because spec text needs to be freely excerpted into other implementations, textbooks or exam papers.
+- **Licence**: MIT, full text in [LICENSE](./LICENSE). SPDX: `MIT`. It applies uniformly to all source, spec, tests and scripts.
+- **Why MIT**: spec text needs to be freely excerpted into other implementations, textbooks or exam papers, and the code should have the lowest possible barrier to entry. One MIT covers both; redistribution requires only the copyright notice and the licence text, commercial use and closed-source forks are permitted, and the licence is **not copyleft**.
 - **Generated artifacts**: programs, IR and object files produced by the Serica compiler are licensed as their users choose; this project claims no rights over them.
-- **Third-party components**: [THIRD-PARTY.md](./THIRD-PARTY.md)
+- **Third-party attribution**: [THIRD-PARTY.md](./THIRD-PARTY.md)
 
 ---
 
-## 20. NOTICE Compliance
+## 20. Third-Party Components and Trademark Notice
 
 ### 20.1 Third-party source dependencies
 
@@ -932,9 +929,9 @@ The spec and README mention C, C++, Rust, Go, Zig, Python, JavaScript, 易语言
 
 ### 20.4 Full statement
 
-See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("no `.c` intermediates, no `libLLVM`"), which conflicts with v3's four-target emission and needs syncing. Until then, this README and spec §0.2 take precedence.
+See [THIRD-PARTY.md](./THIRD-PARTY.md). That file has been rewritten for v3 and is consistent with this chapter.
 
-**This chapter does not replace the NOTICE file.**
+**This chapter does not replace the THIRD-PARTY.md file.**
 
 ---
 
@@ -951,7 +948,6 @@ See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("no 
 | [SECURITY.md](./SECURITY.md) | Security policy |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | Code of conduct |
 | [THIRD-PARTY.md](./THIRD-PARTY.md) | Third-party components and trademark notice |
-| [NOTICE](./NOTICE) | Third-party dependencies and copyright boundaries |
 | [README.md](./README.md) | 简体中文版 |
 
 ---
@@ -962,9 +958,9 @@ See [NOTICE](./NOTICE). ⚠️ **NOTICE still describes the v2 direction** ("no 
 - Error and correction log: [`ERRORS.md`](./ERRORS.md)
 - Progress: [`PROGRESS.md`](./PROGRESS.md)
 - To-do: [`TODO.md`](./TODO.md)
-- Licence: [`LICENSE`](./LICENSE) · Third-party components: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- Licence text: [`LICENSE`](./LICENSE)
 - Licence full text: [`LICENSE`](./LICENSE)
-- Third-party dependencies and copyright boundaries: [`NOTICE`](./NOTICE)
+- Third-party components and trademark: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - How to contribute: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Vulnerability reporting: [`SECURITY.md`](./SECURITY.md)
 - Community code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)

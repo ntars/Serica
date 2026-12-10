@@ -128,4 +128,4 @@ Serica 当前处于规格冻结、实现止于词法分析阶段，**没有可�
 
 ---
 
-Copyright © 2026 行简（Serica）贡献者. Licensed under Apache-2.0.
+Copyright © 2026 行简（Serica）贡献者. Licensed under the MIT License.

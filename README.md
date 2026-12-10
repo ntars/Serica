@@ -348,7 +348,7 @@
 
 - **场景**：自举完成后，Go 写的种子编译器还有用吗？
 - **处理方式**：永久保留作引导器（S-01）。
-- **原因**：自举链需要一个起点。删掉种子编译器，从零重建时就没有可信的 bootstrap 路径。NOTICE 里也写明了「自举完成后种子编译器删除」的旧表述已由 S-01 修正。
+- **原因**：自举链需要一个起点。删掉种子编译器，从零重建时就没有可信的 bootstrap 路径。`THIRD-PARTY.md` 里也写明了「自举完成后种子编译器删除」的旧表述已由 S-01 修正。
 
 ---
 
@@ -377,20 +377,20 @@
 
 ### 6.3 依赖明细
 
-见 [NOTICE](./NOTICE)。⚠️ **NOTICE 当前仍在描述 v2 方向**（「构建产物中不得出现 `.c` 中间文件、`libLLVM`」），与 v3 的四目标发射冲突，待同步修订。以本 README 与规格 §0.2 为准。
+见 [THIRD-PARTY.md](./THIRD-PARTY.md)。第三方源代码依赖为零：编译器、运行时、标准库与工具链均为自研。下游工具链（`go` / `cc` / `rustc` / `llc`）由使用者自备，不随本项目分发。
 
 ### 6.4 许可
 
-**Apache-2.0 + MIT 分层**，一句话：代码走 Apache-2.0，语言规格与测试走 MIT。
+**单一 MIT**，全文见 [LICENSE](./LICENSE)。全部源码、规格、测试与脚本统一适用，不按目录区分，不存在第二套许可。
 
 | 内容 | 路径 | 许可 |
 |---|---|---|
-| 编译器实现 | `seed/`、`compiler/`、`runtime/`、`std/` | Apache-2.0 |
+| 编译器实现 | `seed/`、`compiler/`、`runtime/`、`std/` | MIT |
 | 语言规格与文档 | `spec/`、`docs/`、`README*.md` | MIT |
 | 测试用例 | `tests/` | MIT |
-| 构建与工具脚本 | `tools/`、`Makefile` | Apache-2.0 |
+| 构建与工具脚本 | `tools/`、`Makefile` | MIT |
 
-第三方组件与商标声明见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
+第三方工具链与名称归属见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
 
 ---
 
@@ -582,7 +582,7 @@ Serica/
 │       └── 反例/
 ├── docs/                   设计文档
 │   └── design/ARCHITECTURE.md
-├── tools/                  构建与工具脚本（Apache-2.0）
+├── tools/                  构建与工具脚本
 ├── src/                    早期 C 脚手架，**未参与当前构建**
 ├── compiler/ 【待建】      Serica 自举编译器（当前仅 lexer + parser，四目标满分）
 ├── seed/rt/                运行时（GC / 异常 / 协程测试）
@@ -590,9 +590,7 @@ Serica/
 ├── VERSION                 `1.0.0`
 ├── go.mod                  Go 1.27.4
 ├── Makefile
-├── LICENSE                 Apache-2.0
-***REMOVED***
-├── THIRD-PARTY.md          第三方组件与商标声明
+├── LICENSE                 MIT 全文
 ├── CHANGELOG.md            按 Keep a Changelog
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
@@ -600,7 +598,7 @@ Serica/
 ├── ERRORS.md               错误与更正留痕
 ├── PROGRESS.md
 ├── TODO.md
-└── NOTICE                  ⚠️ 仍描述 v2 方向，待同步
+└── THIRD-PARTY.md          第三方组件与商标声明
 ```
 
 | 层 | 职责 | 不含 |
@@ -712,7 +710,7 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 | 版本 | 状态 |
 |---|---|
 | 1.27.4 | ✅ `go.mod` 锁定 |
-| ≥1.23 | ✅ NOTICE 声明的下限 |
+| ≥1.23 | ✅ THIRD-PARTY.md 声明的下限 |
 | <1.23 | ❌ 不支持 |
 
 ### 14.4 明确不支持
@@ -736,7 +734,7 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 | 3 | `lsp` 只做诊断、`pack` 无依赖解析 | 无补全/跳转/包版本管理 | 编辑器语法高亮待补 | §5 / `seed/lsp` |
 | 4 | 一致性套件 `total` 曾虚报 120 | 覆盖率失真 | 已按实测更正为 122 | [ERRORS.md](./ERRORS.md) |
 | 5 | 反例 `err-029` 规格冲突 | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 挂起，交人裁决 | [ERRORS.md](./ERRORS.md) |
-| 6 | **NOTICE 仍描述 v2 方向** | 「不得出现 `.c` / `libLLVM`」与四目标发射冲突 | 以 README 与规格 §0.2 为准 | §15.3 |
+| 6 | ~~NOTICE 仍描述 v2 方向~~ | 已按 v3 重写为 `THIRD-PARTY.md`，「不得出现 `.c` / `libLLVM`」的旧表述已删除 | 已修复 | §15.3 |
 | 7 | `src/` 是早期 C 脚手架 | 不参与构建，易误导 | 已标注「未参与当前构建」 | §11 |
 | 8 | v1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
 | 9 | ~~CI 的 `.c` 检查与其声明不符，当前为红~~ | 已修：检查收窄为「构建产物中的 `.c`」，`tests/` 下转换器输入夹具与运行时压力夹具不再误判；同时 `git ls-files` 加 `core.quotepath=false` 以正确处理中文路径 | 本地模拟检查通过；CI job `build`/`test` 已扩到三平台 | `.github/workflows/docs-check.yml` |
@@ -766,7 +764,7 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 
 ### 15.3 待同步文档
 
-- **`NOTICE`**：仍写「构建产物中不得出现 `.c` 中间文件、`libLLVM`」，与 v3 的四目标发射（含 LLVM IR 与 C）直接冲突。需按 v3 方向重写「二、构建期工具链」与「三、链接期组件」两节。
+- **`THIRD-PARTY.md`**：已按 v3 方向重写「三、构建期工具链」与「四、链接期组件」两节，旧 NOTICE 中与四目标发射冲突的表述已删除。
 - **`spec/SERICA_LANG_SPEC.md`**：§1.4.5 与 §1.19#29 冲突，待规格修订（需决策记录 + 人签字）。
 
 ### 15.4 CI 的 `.c` 检查与它自己声明的规则不一致
@@ -854,7 +852,7 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 | 7 | M5–M6：标准库 | 未开始 | 0.5.0 |
 | 8 | `serica-bare` profile 八项（`unsafe` / 内联汇编 / 裸指针 / `repr(C)` / `volatile` / 链接脚本 / 裸机三元组 / `no_std`） | 未开始 | 0.6.0 |
 | 9 | M6+：自举（用 Serica 重写编译器本体） | 未开始 | 1.0.0 |
-| 10 | 同步 `NOTICE` 到 v3 方向 | 待办 | 不限 |
+| 10 | ~~同步 `NOTICE` 到 v3 方向~~ | 已改为 `THIRD-PARTY.md` 并同步 v3 | 已完成 | 不限 |
 | 11 | 解决 §1.4.5 与 §1.19#29 冲突 | 待决策 | 不限 |
 | 12 | 格式化器 / LSP / 包管理 | 未开始 | 不限 |
 
@@ -916,18 +914,17 @@ spec: 修订 §1.4.5 与反例 29 的冲突
 ## 十九、版权与许可
 
 ```text
-Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT (spec & tests).
+Copyright © 2026 Serica contributors. Licensed under the MIT License.
 ```
 
-- **代码许可**：Apache-2.0，全文见 [LICENSE](./LICENSE)。SPDX：`Apache-2.0`
-- **规格与测试许可**：MIT，全文见 [LICENSE](./LICENSE)。SPDX：`MIT`
-- **分层理由**：Apache-2.0 带显式专利授权与专利报复条款，适合被引用、链接、二次分发；MIT 覆盖规格与用例，因为规格文本需要能被自由摘抄进其他实现、教材或试卷。
+- **许可**：MIT，全文见 [LICENSE](./LICENSE)。SPDX：`MIT`。全部源码、规格、测试与脚本统一适用，不按目录区分。
+- **为什么是 MIT**：规格文本需要能被自由摘抄进其他实现、教材或试卷，代码也需要最低门槛的接入方式。MIT 对两者都是同一份，再分发只需保留版权声明与许可全文，可商用、可闭源、可修改，**无传染性**。
 - **生成的产物**：用 Serica 编译器编译出的程序、IR、目标文件，其许可由使用者自行决定，本项目不主张任何权利。
-- **第三方组件**：[THIRD-PARTY.md](./THIRD-PARTY.md)
+- **第三方归属**：[THIRD-PARTY.md](./THIRD-PARTY.md)
 
 ---
 
-## 二十、NOTICE 合规声明
+## 二十、第三方组件与商标声明
 
 ### 20.1 第三方源代码依赖
 
@@ -951,9 +948,9 @@ Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT 
 
 ### 20.4 完整声明
 
-见 [NOTICE](./NOTICE)。⚠️ **NOTICE 当前仍描述 v2 方向**（「不得出现 `.c` 中间文件、`libLLVM`」），与 v3 四目标发射冲突，待同步。冲突期间以本 README 与规格 §0.2 为准。
+见 [THIRD-PARTY.md](./THIRD-PARTY.md)。该文件已按 v3 方向重写，与本章口径一致。
 
-**本章不替代 NOTICE 文件。**
+**本章不替代 THIRD-PARTY.md 文件。**
 
 ---
 
@@ -970,7 +967,6 @@ Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT 
 | [SECURITY.md](./SECURITY.md) | 安全策略 |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 行为准则 |
 | [THIRD-PARTY.md](./THIRD-PARTY.md) | 第三方组件与商标声明 |
-| [NOTICE](./NOTICE) | 第三方依赖与版权边界 |
 | [README_EN.md](./README_EN.md) | English version |
 
 ---
@@ -981,9 +977,9 @@ Copyright © 2026 Serica contributors. Licensed under Apache-2.0 (code) and MIT 
 - 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
 - 进度：[`PROGRESS.md`](./PROGRESS.md)
 - 待办：[`TODO.md`](./TODO.md)
-- 许可：[`LICENSE`](./LICENSE) · 第三方组件：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - 许可全文：[`LICENSE`](./LICENSE)
-- 第三方依赖与版权边界：[`NOTICE`](./NOTICE)
+- 许可全文：[`LICENSE`](./LICENSE)
+- 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - 参与方式与提交规范：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - 漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)
 - 社区行为规范：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
