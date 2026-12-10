@@ -262,7 +262,7 @@ func rustType(t string) string {
 	case "Float64", "小数":
 		return "f64"
 	case "Bool", "真假":
-		return "bool"
+		return "i64"  // 布尔列表元素存为 int64 (0/1)，与整数列表复用槽位
 	case "Text", "文本":
 		return "String"
 	case "Unit", "空":
@@ -1748,7 +1748,7 @@ func rust实参(名 string, 参 []string) []string {
 		if len(出) > 0 {
 			出[0] = "&mut " + 出[0]
 		}
-	case "rt_len", "rt_get", "rt_fget", "rt_tget", "rt_bget", "rt_text_len", "rt_slice":
+	case "rt_len", "rt_get", "rt_fget", "rt_tget", "rt_bget", "rt_rget", "rt_text_len", "rt_slice":
 		if len(出) > 0 {
 			出[0] = "&" + 出[0]
 		}
@@ -1947,6 +1947,9 @@ func (r *渲染) 发主程序Go(列表全局 []string) {
 			}
 			if g.名 == 名 && (strings.Contains(g.类型, "Bool") || strings.Contains(g.类型, "真假")) {
 				初始化 = "rt_new_blist"
+			}
+			if g.名 == 名 && (strings.Contains(g.类型, "Record") || (strings.Contains(g.类型, "(list ") && strings.HasSuffix(g.类型, "Record)"))) {
+				初始化 = "rt_new_rlist"
 			}
 		}
 		r.行(fmt.Sprintf("%s = %s()", 名, 初始化))

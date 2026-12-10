@@ -551,6 +551,9 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i8* @serica_blist_new(i64)\n")
 	m.b.WriteString("declare void @serica_bappend(i8*, i64)\n")
 	m.b.WriteString("declare i64 @serica_bget(i8*, i64)\n")
+	m.b.WriteString("declare i8* @serica_rlist_new(i64)\n")
+	m.b.WriteString("declare void @serica_rappend(i8*, i8*)\n")
+	m.b.WriteString("declare i8* @serica_rget(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_append(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_insert(i8*, i64, i64)\n")
 	m.b.WriteString("declare void @serica_list_remove(i8*, i64)\n")
@@ -1844,6 +1847,15 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 				槽型 = "Float64"
 				break
 			}
+			// 记录列表：元素是记录构造（如 `点【横：3，纵：4】`）
+			// SIR 中记录构造的 head 是 "call-expr"，name 是记录类型名
+			if 元.Head() == "call-expr" {
+				// 检查这个 call-expr 是否是记录构造（即 name 是已定义的类型名）
+				if _, ok := c.模.记录[元.Atom]; ok {
+					槽型 = "Record"
+					break
+				}
+			}
 		}
 		建, 追, 槽 := "serica_list_new", "serica_list_append", "i64"
 		switch 槽型 {
@@ -1853,6 +1865,8 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 			建, 追, 槽 = "serica_tlist_new", "serica_tappend", "i8*"
 		case "Bool":
 			建, 追, 槽 = "serica_blist_new", "serica_bappend", "i64"
+		case "Record":
+			建, 追, 槽 = "serica_rlist_new", "serica_rappend", "i8*"
 		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
@@ -2846,6 +2860,11 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 		c.寄存器[值] = "i8*"
 		return 值, nil
 	}
+	if strings.Contains(表型, "Record") || (strings.Contains(表型, "(list ") && strings.HasSuffix(表型, "Record)")) {
+		c.写(fmt.Sprintf("  %s = call i8* @serica_rget(i8* %s, i64 %s)\n", 值, 表, idx))
+		c.寄存器[值] = "i8*"
+		return 值, nil
+	}
 	c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))
 	return 值, nil
 }
@@ -3494,7 +3513,11 @@ func (m *模块) 发主函数() error {
 		}
 		句 := fmt.Sprintf("%%g%d", m.n)
 		m.n++
-		m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_list_new(i64 0)\n", 句))
+		if strings.Contains(g.类型, "Record") || (strings.Contains(g.类型, "(list ") && strings.HasSuffix(g.类型, "Record)")) {
+			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_rlist_new(i64 0)\n", 句))
+		} else {
+			m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_list_new(i64 0)\n", 句))
+		}
 		m.b.WriteString(fmt.Sprintf("  store i8* %s, i8** @g_%s\n", 句, 名))
 	}
 	// 通道（§1.11.5）：按声明容量建队列

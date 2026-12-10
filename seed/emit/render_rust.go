@@ -111,8 +111,15 @@ pub struct LTList { pub d: std::rc::Rc<std::cell::RefCell<Vec<String>>> }
 #[derive(Clone, Default)]
 pub struct LBList { pub d: std::rc::Rc<std::cell::RefCell<Vec<i64>>> }
 
+#[derive(Clone, Default)]
+pub struct LRList { pub d: std::rc::Rc<std::cell::RefCell<Vec<Box<dyn std::any::Any>>>> }
+
 impl LBList {
     pub fn new() -> LBList { LBList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
+}
+
+impl LRList {
+    pub fn new() -> LRList { LRList { d: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) } }
 }
 
 impl LTList {
@@ -158,6 +165,17 @@ pub fn rt_bget(l: &LBList, i: i64) -> i64 {
     let d = l.d.borrow();
     if k >= d.len() { drop(d); rt_raise("下标越界"); return 0; }
     d[k]
+}
+
+pub fn rt_new_rlist() -> LRList { LRList::new() }
+
+pub fn rt_rpush(l: &mut LRList, v: Box<dyn std::any::Any>) { l.d.borrow_mut().push(v); }
+
+pub fn rt_rget(l: &LRList, i: i64) -> Box<dyn std::any::Any> {
+    let k = (i - 1) as usize;
+    let d = l.d.borrow();
+    if k >= d.len() { drop(d); rt_raise("下标越界"); return Box::new(0i64); }
+    d[k].clone()
 }
 
 pub fn rt_remove(l: &mut LList, i: i64) {
@@ -238,8 +256,8 @@ pub fn rt_text_from_char(v: i64) -> String {
     char::from_u32(v as u32).map(|c| c.to_string()).unwrap_or_default()
 }
 
-pub fn rt_text_from_bool(v: bool) -> String {
-    if v { "True".to_string() } else { "False".to_string() }
+pub fn rt_text_from_bool(v: i64) -> String {
+    if v != 0 { "真".to_string() } else { "假".to_string() }
 }
 
 pub fn rt_text_to_i64(s: &String) -> i64 { s.trim().parse::<i64>().unwrap_or(0) }
@@ -651,6 +669,10 @@ func 渲染Rust(p *程序) string {
 			if t == "" {
 				t = "i64"
 			}
+			// 布尔列表全局变量用 LBList 类型（§1.7）
+			if strings.HasPrefix(g.类型, "(list Bool)") || strings.HasPrefix(g.类型, "(list 真假)") {
+				t = "LBList"
+			}
 			r.行(fmt.Sprintf("pub %s: %s,", g.名, t))
 		}
 		// 通道字段（§1.11.5）：Default 给容量 0，容量在 main 里按声明重建
@@ -685,6 +707,9 @@ func 常初值(p *程序, t string) string {
 	}
 	switch rustType(t) {
 	case "LList":
+		if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
+			return "LBList::new()"
+		}
 		return "LList::new()"
 	case "String":
 		return "String::new()"
@@ -861,6 +886,18 @@ func (r *渲染) 发例值Rust在(t, 名 string, n *sir.Node, 只赋值 bool) {
 		return
 	}
 	if n != nil && len(n.List) >= 2 && n.List[0].Atom == "list-literal" {
+		if strings.HasPrefix(t, "(list Bool)") || strings.HasPrefix(t, "(list 真假)") {
+			if 只赋值 {
+				r.行(fmt.Sprintf("env.%s = rt_new_blist();", 名))
+			} else {
+				r.行(fmt.Sprintf("let mut %s = rt_new_blist();", 名))
+			}
+			for _, e := range n.List[1:] {
+				v, _ := 例值Rust(r.程, e)
+				r.行(fmt.Sprintf("rt_bpush(&mut %s, %s);", 名, v))
+			}
+			return
+		}
 		if 只赋值 {
 			r.行(fmt.Sprintf("env.%s = LList::new();", 名))
 		} else {

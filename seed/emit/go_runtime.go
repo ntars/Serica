@@ -126,6 +126,24 @@ func rt_bget(l *LBList, i int64) int64 {
 	return l.d[k]
 }
 
+// LRList 是 Serica 的记录列表：元素存为 interface{}（任何记录类型）。
+type LRList struct {
+	d []any
+}
+
+func rt_new_rlist() *LRList { return &LRList{d: []any{}} }
+
+func rt_rpush(l *LRList, v any) { l.d = append(l.d, v) }
+
+func rt_rget(l *LRList, i int64) any {
+	k := int(i) - 1
+	if k < 0 || k >= len(l.d) {
+		rt_raise("下标越界")
+		return nil
+	}
+	return l.d[k]
+}
+
 func rt_new_list() *LList { return &LList{d: []int64{}} }
 
 func rt_list_of(xs []int64) *LList { return &LList{d: xs} }
@@ -361,9 +379,9 @@ func rt_text_from_char(v int64) string { return string(rune(v)) }
 
 func rt_text_from_bool(v int64) string {
 	if v != 0 {
-		return "True"
+		return "真"
 	}
-	return "False"
+	return "假"
 }
 
 func rt_text_to_i64(s string) int64 {

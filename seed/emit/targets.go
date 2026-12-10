@@ -811,7 +811,7 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		case strings.HasPrefix(表型, "(list Text)"), strings.HasPrefix(表型, "(list 文本)"):
 			元型, 取 = "Text", "rt_tget"
 		case strings.HasPrefix(表型, "(list Bool)"), strings.HasPrefix(表型, "(list 真假)"):
-			元型, 取 = "Bool", "rt_bget"
+			元型, 取 = "Bool", "rt_bget" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_bget
 		}
 		c.加(指令{K: "call", A: 名, B: 取, P: []string{表, idx}, T: 元型})
 		c.变量[名] = 元型 // 文本化等调用点靠它区分 float/int（R-SER-428）
@@ -851,7 +851,7 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 				break
 			}
 			if 元.Atom == "true" || 元.Atom == "false" {
-				元型 = "Bool"
+				元型 = "Bool" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_new_blist
 				break
 			}
 		}
@@ -863,6 +863,8 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			构造, 推入 = "rt_new_tlist", "rt_tpush"
 		case "Bool":
 			构造, 推入 = "rt_new_blist", "rt_bpush"
+		case "Record":
+			构造, 推入 = "rt_new_rlist", "rt_rpush" // 记录列表走专用槽
 		}
 		c.加(指令{K: "call", A: 名, B: 构造, T: "(list " + 元型 + ")"})
 		for _, 元 := range n.List[1:] {

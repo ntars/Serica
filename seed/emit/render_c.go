@@ -24,6 +24,7 @@ typedef struct { long long *d; long n, cap; } SList;
 typedef struct { double *d; long n, cap; } SFList;
 typedef struct { SText **d; long n, cap; } STList;
 typedef struct { long *d; long n, cap; } SBList;
+typedef struct { void **d; long n, cap; } SRList;
 /* tag + 双载荷槽：整数用 val，小数用 f（单槽装 double 会截断，§1.8.2.2） */
 typedef struct { long long tag; long long val; double f; SText *s; } SOpt;
 
@@ -110,7 +111,7 @@ SText *rt_text_from_f64(double v) {
 }
 
 SText *rt_text_from_bool(long long v) {
-    return rt_text_lit(v ? "True" : "False");
+    return rt_text_lit(v ? "真" : "假");
 }
 
 /* 字符【n】→ 单字符文本（UTF-8 编码，§1.8.1.1） */
@@ -434,6 +435,23 @@ long long rt_bget(SBList *l, long long i) {
     long k = (long)i - 1;
     if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return 0; }
     return l->d[k];
+}
+
+void *rt_rget(SRList *l, long long i) {
+    long k = (long)i - 1;
+    if (!l || k < 0 || k >= l->n) { rt_raise(rt_text_lit("下标越界")); return NULL; }
+    return l->d[k];
+}
+
+SRList *rt_new_rlist(void) {
+    SRList *l = (SRList *)malloc(sizeof(SRList));
+    l->cap = 8; l->n = 0; l->d = (void **)malloc(sizeof(void *) * 8);
+    return l;
+}
+
+void rt_rpush(SRList *l, void *v) {
+    if (l->n == l->cap) { l->cap *= 2; l->d = (void **)realloc(l->d, sizeof(void *) * l->cap); }
+    l->d[l->n++] = v;
 }
 
 void rt_set(SList *l, long long i, long long v) {
@@ -813,6 +831,9 @@ func (r *渲染) 发主程序C() {
 			}
 			if strings.Contains(g.类型, "Text") || strings.Contains(g.类型, "文本") {
 				初始化 = "rt_new_tlist"
+			}
+			if strings.Contains(g.类型, "Bool") || strings.Contains(g.类型, "真假") {
+				初始化 = "rt_new_blist"
 			}
 			r.行(fmt.Sprintf("%s = %s();", g.名, 初始化))
 		}
