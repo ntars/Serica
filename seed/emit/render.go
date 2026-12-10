@@ -18,7 +18,7 @@ type 渲染 struct {
 	缩       int
 	语言      string
 	全局集     map[string]bool   // 全局名查表（全() 里做 env. 前缀替换，线性扫描对大局太慢）
-	当前形参   map[string]bool   // 正在渲染的函数的形参名：形参是裸名，不能加 env.（R-SER-341）
+	当前形参    map[string]bool   // 正在渲染的函数的形参名：形参是裸名，不能加 env.（R-SER-341）
 	数组元素    map[string]string // C 目标：数组变量 → 元素类型串（文本字面量要包一层）
 	数组长     map[string]string // 数组变量 → 长度串（C 的定长数组结构体不带 n，越界检查要用）
 	变量类型    map[string]string // 变量 → 类型串，供数组取值/赋值判断元素类型
@@ -264,7 +264,7 @@ func rustType(t string) string {
 	case "Float64", "小数":
 		return "f64"
 	case "Bool", "真假":
-		return "i64"  // 布尔列表元素存为 int64 (0/1)，与整数列表复用槽位
+		return "i64" // 布尔列表元素存为 int64 (0/1)，与整数列表复用槽位
 	case "Text", "文本":
 		return "String"
 	case "Unit", "空":
@@ -395,7 +395,6 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			条.P[1] = 换(a, 条.P[1])
 			a, b = 条.P[0], 条.P[1]
 		}
-		switch 条.B {
 		// Go 的整数字面量 0 可以隐式赋给 bool（0 即 false），Rust 不行（E0308）。
 		// 比较结果声明成 i64 而表达式又得是布尔时，Rust 里把字面量 0/1 换成 false/true，
 		// 让 `let mut t2: i64 = t1 == 0` 这样的生成代码类型一致（R-SER-426）。
@@ -411,6 +410,7 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			}
 			return s
 		}
+		switch 条.B {
 		case "teq":
 			if r.语言 == "c" {
 				return fmt.Sprintf("rt_text_eq(%s, %s)", a, b), true
@@ -496,6 +496,11 @@ func (r *渲染) 零值(t string) string {
 		if r.语言 == "c" {
 			return "0"
 		}
+		// Rust 的 Bool 存储类型是 i64（见 rustType），零值是 0 不是 false，
+		// 否则 `if rt_err_peek() != 0 { return false; }` 会 E0308（R-SER-426）。
+		if r.语言 == "rust" {
+			return "0"
+		}
 		return "false"
 	}
 	if strings.Contains(t, "Float") || strings.Contains(t, "小数") {
@@ -527,6 +532,31 @@ func (r *渲染) 条件(s string) string {
 		}
 		return "false"
 	}
+	// Rust 里 Bool 的存储类型是 i64（见 rustType），条件位必须显式折回 bool：
+	// `if t2` / `if !t2` 直接写会 E0308（expected bool, found i64）。
+	// 生成器里不存在 Rust 原生 bool 变量（Bool 一律落到 i64），所以「裸标识符」
+	// 或「! 裸标识符」这两种形态一律按 0/1 判定，不依赖类型登记是否覆盖到。
+	if r.语言 == "rust" {
+		名 := strings.TrimSpace(s)
+		取反 := false
+		if strings.HasPrefix(名, "!") {
+			取反 = true
+			名 = strings.TrimSpace(strings.TrimPrefix(名, "!"))
+		}
+		if 是标识符(名) {
+			// 全局变量在 Rust 里挂在 env 上（`env.xxx`），SSA 临时变量是裸名。
+			全名 := 名
+			if !strings.HasPrefix(名, "env.") {
+				if _, 是临时 := 是临时名(名); !是临时 {
+					全名 = r.全(名)
+				}
+			}
+			if 取反 {
+				return 全名 + " == 0"
+			}
+			return 全名 + " != 0"
+		}
+	}
 	return s
 }
 
@@ -544,6 +574,9 @@ func (r *渲染) 函数签名(f *函数程序) string {
 	参数 := make([]string, 0, len(f.参数))
 	for _, p := range f.参数 {
 		参数 = append(参数, p.名+" "+r.类型(p.类型))
+		// 形参类型也要登记：`if 某形参 {` 这类条件位在 Rust 里要按存储类型
+		// 折回 bool（见 条件），查不到类型就会生成 `if x`（finding i64，E0308）。
+		r.声明(p.名, p.类型)
 	}
 	结 := r.类型(f.结果)
 	switch r.语言 {
@@ -1263,12 +1296,17 @@ func (r *渲染) 发指令(条 指令) {
 		r.行("rt_pop_clean()" + r.分号())
 	case "ret":
 		值 := 条.A
-		// 布尔返回值不能直接写 0/1（Go/Rust 的 bool 不是整数）
+		// 布尔返回值不能直接写 0/1：Go 的返回类型是 bool；Rust 的 Bool 存储
+		// 类型仍是 i64（见 rustType），返回时要折回 1/0 或把比较结果转 i64。
 		if strings.Contains(条.T, "Bool") || strings.Contains(条.T, "真假") {
-			if 值 == "0" && r.语言 != "c" {
-				值 = "false"
-			} else if 值 == "1" && r.语言 != "c" {
-				值 = "true"
+			if r.语言 == "rust" {
+				值 = r.rust布尔存储(条.T, 值)
+			} else if r.语言 != "c" {
+				if 值 == "0" {
+					值 = "false"
+				} else if 值 == "1" {
+					值 = "true"
+				}
 			}
 		}
 		if r.语言 == "rust" {
@@ -1492,6 +1530,11 @@ func (r *渲染) 记预声明(名 string) {
 
 func (r *渲染) 发声明(条 指令) {
 	local := 条.T
+	// 登记变量类型：条件位要按存储类型把 Bool 折回 bool（见 条件），
+	// 不登记就查不到 SSA 临时变量的类型。
+	if 条.A != "" {
+		r.声明(条.A, 条.T)
+	}
 	// 已经预声明过（`尝试` 段里的局部变量）：这里只赋值，不能再声明一次
 	if r.预声明[条.A] && 条.T != "字段" && 条.B != "record" {
 		值 := 条.B
@@ -1565,11 +1608,83 @@ func (r *渲染) 发声明(条 指令) {
 		if rustType(条.T) == "f64" && 是纯整数(值) {
 			值 += ".0"
 		}
-		r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rustClone(条.T, 真假值(条.T, rust值(条.T, 值)))))
+		值 = r.rust布尔存储(条.T, 真假值(条.T, rust值(条.T, 值)))
+		r.行(fmt.Sprintf("let mut %s: %s = %s;", 条.A, rustType(条.T), rustClone(条.T, 值)))
 	}
 }
 
+// 是临时名 判断是不是 SSA 临时变量（`t` 加纯数字），这类名字在 Rust 里不加 env 前缀。
+func 是临时名(v string) (string, bool) {
+	if len(v) < 2 || v[0] != 't' {
+		return "", false
+	}
+	for i := 1; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return "", false
+		}
+	}
+	return v, true
+}
+
+// 是标识符 判断渲染出的表达式是不是单个标识符（可带 env. 前缀）。
+func 是标识符(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c == '_' || c == '.' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // 是纯整数 判断字符串是不是纯十进制整数字面量（可带负号）。
+//
+// 是布尔表达式 判断渲染出的表达式顶层是不是比较/逻辑运算（结果是 bool）。
+// Rust 里 Bool 的存储类型是 i64（见 rustType），比较结果要显式转回去。
+func 是布尔表达式(v string) bool {
+	深度 := 0
+	for i := 0; i < len(v); i++ {
+		switch v[i] {
+		case '(', '[':
+			深度++
+		case ')', ']':
+			深度--
+		}
+		if 深度 != 0 {
+			continue
+		}
+		for _, 符 := range []string{"==", "!=", "<=", ">=", "&&", "||", "\u0021", "<", ">"} {
+			if strings.HasPrefix(v[i:], 符) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// rust布尔存储 把 bool 字面量与比较表达式折算成 Rust 里 Bool 的存储类型（i64）。
+// §1.15 真假在内存与列表里按 0/1 存（rustType 的 Bool → i64），但比较运算的结果
+// 天生是 bool，直接赋给 i64 会 E0308（R-SER-426）。
+func (r *渲染) rust布尔存储(t, v string) string {
+	if r.语言 != "rust" || rustType(t) != "i64" || !是布尔类型(t) {
+		return v
+	}
+	v = strings.ReplaceAll(v, "true", "1")
+	v = strings.ReplaceAll(v, "false", "0")
+	if 是布尔表达式(v) {
+		return "(" + v + ") as i64"
+	}
+	return v
+}
+
+func 是布尔类型(t string) bool {
+	return t == "Bool" || t == "真假"
+}
+
 func 是纯整数(s string) bool {
 	if s == "" {
 		return false
@@ -1723,6 +1838,7 @@ func (r *渲染) 发赋值(条 指令) {
 					值 += ".0"
 				}
 			}
+			值 = r.rust布尔存储(条.T, 值)
 			if 条.T != "" {
 				值 = rustClone(条.T, rust值(条.T, 值))
 			} else {

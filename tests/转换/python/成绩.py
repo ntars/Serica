@@ -4,6 +4,8 @@
 分段计数、平方和。数据用线性同余公式生成，保证每次运行结果一致。
 """
 
+from typing import List
+
 人数: int = 40
 基数: int = 13
 偏移: int = 7

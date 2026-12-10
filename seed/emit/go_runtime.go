@@ -379,8 +379,10 @@ func rt_text_from_f64(v float64) string { return fmt.Sprint(v) }
 // 字符【n】：单个 Unicode 标量 → 单字符文本（§1.8.1.1）。
 func rt_text_from_char(v int64) string { return string(rune(v)) }
 
-func rt_text_from_bool(v int64) string {
-	if v != 0 {
+// 布尔文本化：Go 的 Bool 存储类型就是 bool（goType("Bool") == "bool"），
+// 所以这里收 bool；C 收 long long、Rust 收 i64（R-SER-426）。
+func rt_text_from_bool(v bool) string {
+	if v {
 		return "真"
 	}
 	return "假"
