@@ -16362,3 +16362,23 @@ T-M9-03: "用 Serica lexer+parser 编译 Serica lexer" — 自举闭包成立。
 3. `seed/emit/render_rust.go`：新增 `rt_bool_to_i64(v: bool) -> i64` 运行时函数（供 cast 到 Bool 后折回 i64 使用）。
 
 **验证**：`go test ./...` 全绿；`bash scripts/acceptance/all.sh` 38 步中 36 PASS、2 FAIL（泛型取首 llvm-ir 既有 BUILD_FAIL，非本轮引入）；四目标一致性 236/236；诊断三行 135/135。
+
+## R-SER-432 断言字面量折回与条件位激进折回（第 614 轮）
+
+**现象**：
+1. `tests/标准库/系统内置_断言.serica` 在 Rust 目标下 `rt_assert(t2)` E0308（expected bool, found i64）。
+2. `断言` 内置在 Go 目标下 `rt_assert(1)` 编译失败（`cannot use 1 as bool value`）。
+3. Dart 转换器 `02_素数筛与列表`/`03_字符串与位运算` 在 Rust 目标下 `if t2` E0308——`t2` 是泛型函数（类型参数返回值）的 SSA 临时变量，`变量类型` 登记为 "Int64" 而非 "Bool"，`布尔折回` 的类型检查不命中。
+
+**根因**：
+1. 断言的 cast 链：`T: 言类型(实参)` 对比较表达式（`甲大于1`）返回 "Bool"，cast Bool→Bool 源目相同是 no-op，但 `发声明` 用 `条.C`（"Bool"）登记变量类型，Rust 的 `rust布尔存储` 把 `t1` 当 Bool 字面量处理，产生 `rt_bool_to_i64(t1)` 而 `t1` 已是 i64 → E0308。
+2. Go 的 `rt_assert(v bool)` 收原生 bool，但断言实参 `已发[0]` 是整数字面量 "1"（Bool 在 Go 里也是 i64 存储），`rt_assert(1)` 编译失败。
+3. Dart 转换器产出的 Serica 代码里，泛型函数（类型参数返回值）的调用结果 `t2` 被 `言类型` 登记为 "Int64"（类型参数未实例化），`布尔折回` 的 `是布尔类型(t)` 检查不命中 → `if t2` 不折回 → E0308。
+
+**修复**：
+1. `seed/emit/targets.go` 断言分支：去掉 cast 链，直接 `call rt_assert` 传 `已发[0]`（Go/C 不需要 cast，Rust 由 render 折回）。
+2. `seed/emit/render.go` `发调用()`：`rt_assert` 实参加语言分派折回——Rust 走 `断言折回()`（激进：所有标识符无条件 `!= 0`/`== 0`，字面量 1/0 → true/false），Go 字面量 1/0 → true/false（标识符不折回，因为 Go Bool 是原生 bool）。
+3. `seed/emit/render.go` 新增 `断言折回(s string) string` 方法：比 `布尔折回` 更激进——标识符即使类型登记不是 Bool 也折回（断言实参在 Serica 语义上必须是 Bool，登记缺失是 emit 层 bug，激进折回兜底）。
+4. `seed/emit/render.go` `条件()`：Rust 分支从 `布尔折回`（类型检查）改为无条件折回所有标识符（泛型函数返回的 SSA 临时变量登记为 Int64 但实际是 i64，条件位必须折回）。
+
+**验证**：`go test ./...` 全绿（含 TestDart前端四目标一致 3/3）；`bash scripts/acceptance/all.sh` 38 步中 37 PASS、1 FAIL（泛型取首/llvm-ir 既有 BUILD_FAIL，2 处出现）；四目标一致性 236/236；诊断三行 135/135；内置覆盖 140/140。

@@ -528,7 +528,7 @@ func (m *模块) 头() {
 	m.b.WriteString("declare void @serica_pop_clean()\n")
 	m.b.WriteString("declare void @serica_err_restore(i32)\n")
 	m.b.WriteString("declare i8* @serica_err_text()\n")
-	m.b.WriteString("declare void @serica_err_fatal()\n")
+	// serica_err_fatal 不再 declare：在 发整数检查runtime 里发完整定义（R-SER-434）
 	m.b.WriteString("declare i64 @serica_text_len(i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_from(i8*)\n")
 	m.b.WriteString("declare i8* @serica_text_concat(i8*, i8*)\n")
@@ -1839,6 +1839,10 @@ func (c *上下文) 发表达式(n *sir.Node) (string, error) {
 		_ = 表
 		槽型 := ""
 		for _, 元 := range n.List[1:] {
+			if 元.Atom == "true" || 元.Atom == "false" {
+				槽型 = "Bool"
+				break
+			}
 			if 元.Str {
 				槽型 = "Text"
 				break
@@ -2826,7 +2830,16 @@ func (c *上下文) 发集合(n *sir.Node) (string, error) {
 		}
 		值 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
-		if 列表槽型(c.言类型(n.List[2])) == "Record" {
+		列表型 := c.言类型(n.List[2])
+		if c.函 != nil {
+			for _, p := range c.函.参数 {
+				if p.名 == n.List[2].Atom {
+					列表型 = 替换类型(p.类型, c.环境)
+					break
+				}
+			}
+		}
+		if 列表槽型(列表型) == "Record" {
 			// 记录列表自有一套结构体，长度不能按整数列表读（SList 布局不同）
 			c.写(fmt.Sprintf("  %s = call i64 @serica_rlen(i8* %s)\n", 值, v))
 			return 值, nil
@@ -2892,6 +2905,16 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 	值 := fmt.Sprintf("%%t%d", c.模.n)
 	c.模.n++
 	表型 := c.言类型(n.List[1])
+	// 泛型实例化的参数类型（如 `列表〈甲型〉` 实例化为 Int64）：
+	// 言类型 只查 c.变量 拿不到参数类型，需要从函数参数 + 单态化环境解析。
+	if c.函 != nil {
+		for _, p := range c.函.参数 {
+			if p.名 == n.List[1].Atom {
+				表型 = 替换类型(p.类型, c.环境)
+				break
+			}
+		}
+	}
 	if 槽 := 列表槽型(表型); 槽 != "" {
 		switch 槽 {
 		case "Float64":
@@ -3900,6 +3923,8 @@ func (m *模块) 发整数检查runtime() {
 	联合消息 := "运行时错误：联合成员不匹配\n"
 	m.b.WriteString(fmt.Sprintf("@.union_msg = private unnamed_addr constant [%d x i8] c\"%s\\00\"\n",
 		len([]byte(联合消息))+1, utf8转义(联合消息)))
+	m.b.WriteString("declare void @serica_err_fatal()\n")
+
 	// 交给 serica_raise 的必须是**裸消息**：它的内容会进 serica_err_buf，
 	// 也就是 `错误` 内置变量的值。「运行时错误：」前缀由 serica_err_fatal 在
 	// 输出时补，不该进 buf（R-SER-238）。

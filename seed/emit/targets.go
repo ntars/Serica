@@ -1326,10 +1326,9 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		return c.内置调用(已发, "rt_rand_range", "Int64"), nil
 	case "断言":
 		if len(已发) >= 1 {
-			// rt_assert 收 bool；实参可能被降级成 i64（真假按 i64 槽走），先按类型转一次
-			名 := c.新名()
-			c.加(指令{K: "cast", A: 名, B: 已发[0], T: c.言类型(实参[0]), C: "Bool"})
-			c.加(指令{K: "call", B: "rt_assert", P: []string{名}, T: "Unit"})
+			// rt_assert 收 bool；直接发 call，让 render 的 断言折回 处理
+			// Rust 的 i64→bool 转换（R-SER-432）。Go/C 不需要 cast。
+			c.加(指令{K: "call", B: "rt_assert", P: []string{已发[0]}, T: "Unit"})
 			return "0", nil
 		}
 		return "0", nil

@@ -132,9 +132,9 @@ SText *serica_text_from_int(long v) {
     return serica_text_from(buf);
 }
 
-/* 真假→文本：与 Python 的 str(True)/str(False) 对齐 */
+/* 真假→文本：Serica 的文本化输出「真」「假」（R-SER-435） */
 SText *serica_text_from_bool(long v) {
-    return serica_text_from(v ? "True" : "False");
+    return serica_text_from(v ? "真" : "假");
 }
 
 /* 字符【n】→ 单字符文本（UTF-8 编码，§1.8.1.1） */
