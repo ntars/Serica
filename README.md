@@ -12,7 +12,7 @@
 >
 > `chinese`、`chinese-programming`、`cjk`、`programming-language`、`compiler`、`language-design`、`cross-platform`、`non-english`、`unicode`、`bootstrap`、`self-hosting`、`general-purpose-language`、`systems-programming`、`native-code`、`wasm`、`arm64`、`concurrency`、`monomorphization`、`automatic-reference-counting`、`bare-metal`
 
-![Status](https://img.shields.io/badge/status-v1.0.0%20selfhost-blue?style=flat-square)
+![Status](https://img.shields.io/badge/status-1.0.0%20selfhost-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
@@ -117,7 +117,7 @@
 | 现在就想编译运行 Serica 程序 | 四目标可编译并运行；gate 全绿 |
 | 想要 Python 语义兼容层 | 边界第 2 条：转换是**改写**不是**兼容**，不提供「Python 的 list 语义」 |
 | 想直接调 `cc` / `clang` 编译 `.serica` | 红线第 3 条：核心必须自研，不许把 Serica 源码喂给 gcc |
-| 需要稳定的版本兼容承诺 | `1.0.0`，已发布 v1.0.0（tag + GitHub Release） |
+| 需要稳定的版本兼容承诺 | `1.0.0`，已发布（tag + GitHub Release） |
 | 只想做中文关键字替换 | 那是套壳，边界第 1 条明确不做 |
 
 ### 2.6 优势
@@ -137,7 +137,7 @@
 | **列表元素类型限于整数类、小数、文本、真假与记录** | 五类元素四目标已对拍（整数 `3`、小数 `3.5`、文本 `乙`、真假 `假`、记录 `5`）；指针/引用/数组/函数/联合等内置非记录类型仍报 `E5007` | `std/字典` 设计成整数键 |
 | **`fmt` / `doc` / `pack` / `lsp` 深度有限** | 四项均已实现（`tools：11/11 OK`），但 `lsp` 只做诊断、无补全/跳转；`pack` 只是 JSON 源归档、无依赖解析 | 用 `build` / `run` / `check` 做主流程；见 §15.1 |
 | **反例 `err-029` 挂起** | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 已挂起待裁决，不改规格也不改测试 |
-| **已发布 v1.0.0** | 版本兼容承诺见 `CHANGELOG.md` | `git clone` + `go build`，或直接取 GitHub Release |
+| **已发布 1.0.0** | 版本兼容承诺见 `CHANGELOG.md` | `git clone` + `go build`，或直接取 GitHub Release |
 | **M9 自举三判据满分** | 编译器本体仍是 Go（无 `compiler/`） | Go 种子作引导器（S-01）；Serica 词法器 71 正例 3314/3314、自解析 5205/5205、段序列 70/70 |
 
 ---
@@ -405,9 +405,11 @@
 
 **方式 A：从 GitHub Releases 下载预编译二进制（推荐）**
 
-`v1.0.0` 之后的 tag 会由 `.github/workflows/release.yml` 自动发布三个二进制：
+`1.0.0` 之后的 tag（**纯数字三段号，如 `1.1.0`，不加 `v` 前缀**）会由 `.github/workflows/release.yml` 自动发布三个二进制：
 `serica-linux-amd64`、`serica-darwin-arm64`、`serica-windows-amd64.exe`。
-下载后放到 `PATH` 里即可。`v1.0.0` 本身是手工发布的，没有附带二进制。
+下载后放到 `PATH` 里即可。`1.0.0` 本身是手工发布的，没有附带二进制。
+
+> 版本号规范：真源是 `VERSION`，tag 与它同号且**只写纯数字**（`1.0.0`，不写 `v1.0.0`）。`1.0.0` 的远端 tag 是规范的例外——它发布时还沿用旧习惯写成 `v1.0.0`，改名需要仓库写权限，尚未执行；`1.1.0` 起 tag 一律纯数字，`release.yml` 遇到 `v` 前缀直接失败。
 
 **方式 B：从源码构建**
 
@@ -435,7 +437,7 @@ git pull
 go build -o serica ./seed/
 ```
 
-版本兼容承诺见 `CHANGELOG.md`；当前 `1.0.0`（v1.0.0 已发布）。
+版本兼容承诺见 `CHANGELOG.md`；当前 `1.0.0`（已发布）。
 
 ### 7.5 卸载
 
@@ -736,7 +738,7 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 | 5 | 反例 `err-029` 规格冲突 | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 挂起，交人裁决 | [ERRORS.md](./ERRORS.md) |
 | 6 | ~~NOTICE 仍描述 v2 方向~~ | 已按 v3 重写为 `THIRD-PARTY.md`，「不得出现 `.c` / `libLLVM`」的旧表述已删除 | 已修复 | §15.3 |
 | 7 | `src/` 是早期 C 脚手架 | 不参与构建，易误导 | 已标注「未参与当前构建」 | §11 |
-| 8 | v1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
+| 8 | 1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
 | 9 | ~~CI 的 `.c` 检查与其声明不符，当前为红~~ | 已修：检查收窄为「构建产物中的 `.c`」，`tests/` 下转换器输入夹具与运行时压力夹具不再误判；同时 `git ls-files` 加 `core.quotepath=false` 以正确处理中文路径 | 本地模拟检查通过；CI job `build`/`test` 已扩到三平台 | `.github/workflows/docs-check.yml` |
 
 ### 15.2 功能状态（历史表已全部落地，第 323 轮核实）

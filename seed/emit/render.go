@@ -377,12 +377,15 @@ func (r *渲染) 值(条 指令) (string, bool) {
 		// `false` 在公共表达式层被降成裸 `0`（LLVM 的 i1 表示），可 Go/Rust 的
 		// 强类型不接受 `bool == 0`。按对侧的声明类型把 0/1 换成 false/true
 		// （R-SER-357）。C 用 0 合法，不动。
-		if r.语言 == "go" || r.语言 == "rust" {
-			换 := func(名, 字 string) string {
-				// rust 的 条.P 已被 全() 加了 `env.` 前缀，查类型要还原
-				if r.类型of(strings.TrimPrefix(名, "env.")) != "Bool" {
-					return 字
-				}
+		// 0/1 字面量 ↔ 布尔字面量：Rust 的强类型在两个方向都可能崩——
+		//  1) `bool == 0`：Go/Rust 把 0/1 换成 false/true（R-SER-357）
+		//  2) `i64 = (t1 == 0)`：比较结果声明成 i64 而表达式得是 bool，Rust 把右侧
+		//     字面量换掉，让 `t1 == false` 仍是 bool 又能按 `== 0` 的语义对拍（R-SER-426）
+		换 := func(名, 字 string) string {
+			// rust 的 条.P 已被 全() 加了 `env.` 前缀，查类型要还原
+			裸 := strings.TrimPrefix(名, "env.")
+			声明 := r.类型of(裸)
+			if 声明 == "Bool" {
 				switch 字 {
 				case "0":
 					return "false"
@@ -391,25 +394,19 @@ func (r *渲染) 值(条 指令) (string, bool) {
 				}
 				return 字
 			}
-			条.P[0] = 换(b, 条.P[0])
-			条.P[1] = 换(a, 条.P[1])
-			a, b = 条.P[0], 条.P[1]
+			if 声明 == "Int64" && r.语言 == "rust" && 是纯整数(字) {
+				switch 字 {
+				case "0":
+					return "false"
+				case "1":
+					return "true"
+				}
+			}
+			return 字
 		}
-		// Go 的整数字面量 0 可以隐式赋给 bool（0 即 false），Rust 不行（E0308）。
-		// 比较结果声明成 i64 而表达式又得是布尔时，Rust 里把字面量 0/1 换成 false/true，
-		// 让 `let mut t2: i64 = t1 == 0` 这样的生成代码类型一致（R-SER-426）。
-		换字 := func(s string) string {
-			if r.语言 != "rust" || !是纯整数(s) {
-				return s
-			}
-			if s == "0" {
-				return "false"
-			}
-			if s == "1" {
-				return "true"
-			}
-			return s
-		}
+		条.P[0] = 换(b, 条.P[0])
+		条.P[1] = 换(a, 条.P[1])
+		a, b = 条.P[0], 条.P[1]
 		switch 条.B {
 		case "teq":
 			if r.语言 == "c" {
@@ -429,11 +426,11 @@ func (r *渲染) 值(条 指令) (string, bool) {
 			}
 			return fmt.Sprintf("%s %s %s", a, map[string]string{"tgt": ">", "tlt": "<", "tge": ">=", "tle": "<="}[条.B], b), true
 		case "and":
-			return fmt.Sprintf("%s && %s", 换字(a), 换字(b)), true
+			return fmt.Sprintf("%s && %s", a, b), true
 		case "or":
-			return fmt.Sprintf("%s || %s", 换字(a), 换字(b)), true
+			return fmt.Sprintf("%s || %s", a, b), true
 		}
-		return fmt.Sprintf("%s %s %s", a, 算符[条.B], 换字(b)), true
+		return fmt.Sprintf("%s %s %s", a, 算符[条.B], b), true
 	}
 	return "", false
 }
@@ -534,28 +531,32 @@ func (r *渲染) 条件(s string) string {
 	}
 	// Rust 里 Bool 的存储类型是 i64（见 rustType），条件位必须显式折回 bool：
 	// `if t2` / `if !t2` 直接写会 E0308（expected bool, found i64）。
-	// 生成器里不存在 Rust 原生 bool 变量（Bool 一律落到 i64），所以「裸标识符」
-	// 或「! 裸标识符」这两种形态一律按 0/1 判定，不依赖类型登记是否覆盖到。
-	if r.语言 == "rust" {
-		名 := strings.TrimSpace(s)
-		取反 := false
-		if strings.HasPrefix(名, "!") {
-			取反 = true
-			名 = strings.TrimSpace(strings.TrimPrefix(名, "!"))
-		}
-		if 是标识符(名) {
-			// 全局变量在 Rust 里挂在 env 上（`env.xxx`），SSA 临时变量是裸名。
-			全名 := 名
-			if !strings.HasPrefix(名, "env.") {
-				if _, 是临时 := 是临时名(名); !是临时 {
-					全名 = r.全(名)
-				}
+	return r.布尔折回(s)
+}
+
+// 布尔折回 把 Bool 表达式折回 Rust 的 bool（i64 → `!= 0`）。
+// Go/C 的 0/1 可以直接当 bool，只有 Rust 需要转换（R-SER-427）。
+func (r *渲染) 布尔折回(s string) string {
+	if r.语言 != "rust" {
+		return s
+	}
+	名 := strings.TrimSpace(s)
+	取反 := false
+	if strings.HasPrefix(名, "!") {
+		取反 = true
+		名 = strings.TrimSpace(strings.TrimPrefix(名, "!"))
+	}
+	if 是标识符(名) {
+		全名 := 名
+		if !strings.HasPrefix(名, "env.") {
+			if _, 是临时 := 是临时名(名); !是临时 {
+				全名 = r.全(名)
 			}
-			if 取反 {
-				return 全名 + " == 0"
-			}
-			return 全名 + " != 0"
 		}
+		if 取反 {
+			return 全名 + " == 0"
+		}
+		return 全名 + " != 0"
 	}
 	return s
 }
@@ -1150,7 +1151,12 @@ func (r *渲染) 发指令(条 指令) {
 	case "textlit":
 		r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(条.B), T: "Text"})
 	case "cast":
-		r.发声明(指令{K: "decl", A: 条.A, B: r.转换达(条.T, 条.C, 条.B), T: 条.C})
+		达 := r.转换达(条.T, 条.C, 条.B)
+		// Rust 的 Bool 存储类型是 i64，cast 到 Bool 产生的 bool 值要折回 i64
+		if r.语言 == "rust" && 条.C == "Bool" {
+			达 = "rt_bool_to_i64(" + 达 + ")"
+		}
+		r.发声明(指令{K: "decl", A: 条.A, B: 达, T: 条.C})
 	// §1.15 系统层指针：取地址与解引用（R-SER-358）
 	case "addr":
 		switch r.语言 {
@@ -1348,7 +1354,7 @@ func (r *渲染) 发指令(条 指令) {
 	case "printf64":
 		r.行("rt_print_f64(" + 条.A + ")" + r.分号())
 	case "printbool":
-		r.行("rt_print_bool(" + 条.A + ")" + r.分号())
+		r.行("rt_print_bool(" + r.布尔折回(条.A) + ")" + r.分号())
 	case "printlit":
 		r.行("rt_print_lit(" + 条.A + ")" + r.分号())
 	case "call":
@@ -1937,6 +1943,10 @@ func rust实参(名 string, 参 []string) []string {
 }
 
 func (r *渲染) 发调用(条 指令) {
+	// Rust 的 Bool 存储类型是 i64，rt_assert 等收 bool 的内置要折回（R-SER-427）
+	if r.语言 == "rust" && 条.B == "rt_assert" && len(条.P) > 0 {
+		条.P[0] = r.布尔折回(条.P[0])
+	}
 	if r.语言 == "rust" && !strings.HasPrefix(条.B, "rt_") {
 		for i := range 条.P {
 			条.P[i] = rust克隆参(条.P[i])

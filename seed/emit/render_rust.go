@@ -268,6 +268,8 @@ pub fn rt_text_to_f64(s: &String) -> f64 { s.trim().parse::<f64>().unwrap_or(0.0
 pub fn rt_print_f64(v: f64) { println!("{}", v); }
 pub fn rt_print_bool(v: bool) { println!("{}", if v { "真" } else { "假" }); }
 pub fn rt_print_lit(s: &str) { println!("{}", s); }
+// Bool 存储类型是 i64，cast 到 Bool 后要折回（R-SER-427）
+pub fn rt_bool_to_i64(v: bool) -> i64 { if v { 1 } else { 0 } }
 
 // 异常（§1.13）：标志 + 逐层短路返回。用静态缓冲避免全局 String。
 static mut RT_ERR_FLAG: i32 = 0;
@@ -785,19 +787,23 @@ func (r *渲染) 发主程序Rust() {
 			实参 = append([]string{"&mut env"}, 实参...)
 		}
 		结果 := p.规则.结果
+		// Rust 的 Bool 存储类型是 i64（见 rustType），rustType("Bool") 返回 "i64"。
+		// main 里的 `let r = rule()` 拿到的是 i64，要按 Bool 语义折回 bool 再打印。
+		// Go/C 的 0/1 可以直接当 bool，只有 Rust 需要 `!= 0`（R-SER-427）。
+		按Bool := strings.Contains(结果, "Bool") || strings.Contains(结果, "真假")
 		if rustType(结果) == "" {
 			r.行(fmt.Sprintf("rule(%s);", strings.Join(实参, ", ")))
 		} else {
 			r.行(fmt.Sprintf("let r = rule(%s);", strings.Join(实参, ", ")))
 			r.行("if rt_err_peek() != 0 { rt_err_fatal(); std::process::exit(1); }")
-			switch rustType(结果) {
-			case "i64":
+			switch {
+			case 按Bool:
+				r.行("rt_print_bool(r != 0);")
+			case rustType(结果) == "i64":
 				r.行("rt_print_i64(r);")
-			case "f64":
+			case rustType(结果) == "f64":
 				r.行("rt_print_f64(r);")
-			case "bool":
-				r.行("rt_print_bool(r);")
-			case "String":
+			case rustType(结果) == "String":
 				r.行("rt_print_textln(&r);")
 			default:
 				r.行("let _ = r;")

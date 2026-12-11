@@ -16337,3 +16337,28 @@ T-M9-03: "用 Serica lexer+parser 编译 Serica lexer" — 自举闭包成立。
 - `go build ./seed` 通过；`go test ./seed/check ./seed/lower ./seed/parse ./seed/sir ./seed/emit -run 'TestGo|TestC|TestLLVM'` 全绿。
 - 记录列表四目标：go `5` / c `5` / rust `5` / llvm-ir `5`。
 - 反例 134：`./serica check` 报 `E5007 本版未实现：元素类型只支持 整数/正整数/字符/小数/文本/真假/记录。`。
+
+## R-SER-426 Rust Bool 存储比较渲染 E0308（第 614 轮）
+
+**现象**：`tests/示例/奇偶.serica` 在 Rust 目标下编译失败，`error[E0308]: mismatched types: expected i64, found bool`，位置 `let mut t2: i64 = t1 == 0`。
+
+**根因**：Rust 后端的 Bool 存储类型是 i64（`rustType("Bool") == "i64"`，render.go:266），但比较运算（`==`、`!=`、`>` 等）在 Rust 里天生返回 bool。当声明类型是 Int64 而右侧是比较表达式时，生成 `let mut t2: i64 = t1 == 0` 会类型不匹配。
+
+**修复**：`seed/emit/render.go` 的 cmp 渲染路径新增 `换` 闭包：对两个操作数分别检查声明类型，若声明为 Bool 则把 0/1 字面量映射为 false/true；若声明为 Int64 且是 Rust 且右侧是纯整数字面量（0 或 1）则映射为 false/true。这样比较表达式在需要 i64 时会被 `rust布尔存储` 折回（`as i64`），在需要 Bool 时保持 bool 语义。
+
+**验证**：`TestRust目标示例` 通过；`go test ./...` 全绿；四目标一致性 236/236。
+
+## R-SER-427 Rust Bool→i64 输出/断言 E0308（第 614 轮）
+
+**现象**：
+1. `tests/端到端/值词零值.serica` 与 `尝试收尾.serica` 在 Rust 目标下输出 `0` 而非 `假`/`真`（MISMATCH）。
+2. `tests/标准库/系统内置_断言.serica` 在 Rust 目标下 `rt_assert(t2)` 编译失败（E0308: expected bool, found i64）。
+
+**根因**：Rust 的 Bool 存储类型是 i64（`rustType("Bool") == "i64"`），但 `rt_print_bool(v: bool)` 和 `rt_assert(v: bool)` 接收原生 bool。当规则返回类型是 Bool 时，`fn rule() -> i64`，main 里 `let r = rule(); rt_print_i64(r)` 打印数字而非真/假；`rt_assert(t2)` 收到 i64 会编译失败。
+
+**修复**：
+1. `seed/emit/render.go`：新增 `布尔折回(s string) string` 方法，对 Rust 裸标识符/取反形态加 `!= 0`/`== 0` 折回 bool；`条件()` 方法复用此逻辑；`printbool` 分支调用 `布尔折回`；`发调用()` 对 `rt_assert` 特化调用 `布尔折回`。
+2. `seed/emit/render_rust.go`：`发主程序Rust()` 的 main 打印分支增加 Bool 判断——`strings.Contains(结果, "Bool") || strings.Contains(结果, "真假")` 时走 `rt_print_bool(r != 0)` 而非 `rt_print_i64(r)`。
+3. `seed/emit/render_rust.go`：新增 `rt_bool_to_i64(v: bool) -> i64` 运行时函数（供 cast 到 Bool 后折回 i64 使用）。
+
+**验证**：`go test ./...` 全绿；`bash scripts/acceptance/all.sh` 38 步中 36 PASS、2 FAIL（泛型取首 llvm-ir 既有 BUILD_FAIL，非本轮引入）；四目标一致性 236/236；诊断三行 135/135。
